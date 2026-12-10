@@ -368,7 +368,7 @@ function fillBlankGrid(box, pageIdx) {
           img.onerror = () => { mi.classList.remove('has-icon'); img.remove(); };
           mi.appendChild(bindIconLoaded(mi, img));
         } else {
-          mi.appendChild(bindIconLoaded(mi, faviconImg(m.url)));
+          mi.appendChild(bindIconLoaded(mi, faviconImg(m.url, 64)));
         }
         // 组格内的每个图标都是独立成员：非最小布局直接打开，所有布局都支持成员右键菜单。
         mi.title = m.name;
@@ -1022,8 +1022,9 @@ window.addEventListener('wheel', (e) => {
   if (immOpen) { e.preventDefault(); return; }
   // 抽屉打开时：滚轮完全交给抽屉内部滚动（绝不 preventDefault，否则会阻止内部滚动）
   if ($('#bm-drawer').classList.contains('open')) return;
-  // 弹窗/zen 模式不翻页
-  if (dlg.open || authDlg.open || document.querySelector('.page').classList.contains('zen')) return;
+  // 弹窗/zen 模式不翻页（wx/work/fb 等所有 dialog 都算）
+  if (document.querySelector('dialog[open]') ||
+      document.querySelector('.page').classList.contains('zen')) return;
   if (wheelCooldown || pageAnimTimer) { e.preventDefault(); return; }
   const dir = e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0;
   if (!dir) return;
@@ -1038,7 +1039,7 @@ window.addEventListener('wheel', (e) => {
 // 键盘翻页：PageUp/PageDown/方向键
 window.addEventListener('keydown', (e) => {
   if (immOpen) return; // 沉浸展示打开时不翻页
-  if (dlg.open || authDlg.open) return;
+  if (document.querySelector('dialog[open]')) return; // 弹窗打开时不劫持
   if (e.target === q) return; // 搜索框输入时不劫持
   if (document.querySelector('.page').classList.contains('zen')) return;
   if (e.key === 'PageDown' || e.key === 'ArrowDown') { e.preventDefault(); goToPage(pageIndex + 1); }
@@ -1067,8 +1068,8 @@ const WMO = {
   85: ['🌨️', '小阵雪'], 86: ['🌨️', '阵雪'],
   95: ['⛈️', '雷雨'], 96: ['⛈️', '雷雨伴冰雹'], 99: ['⛈️', '强雷雨伴冰雹'],
 };
-// 定位失败时的默认坐标
-const WEATHER_FALLBACK = { latitude: 51.5171, longitude: -0.1062 };
+// 定位失败/未授权时的默认坐标（成都）
+const WEATHER_FALLBACK = { latitude: 30.6598, longitude: 104.0633 };
 const W_CACHE_KEY = 'weather_cache';
 const W_CACHE_TTL = 30 * 60 * 1000; // 30 分钟缓存，避免每次开新标签都请求
 
@@ -1084,6 +1085,19 @@ function renderWeather(c) {
       el('div', 'w-temp', `湿度 ${c.relative_humidity_2m}% · 风速 ${c.wind_speed_10m}km/h`),
     );
   }
+}
+
+// 用指定坐标立即请求天气并渲染主卡 + 写缓存（定位按钮/定位增强共用）
+async function refreshWeatherAt(latitude, longitude) {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+    `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(res.status);
+  const data = await res.json();
+  renderWeather(data.current);
+  localStorage.setItem(W_CACHE_KEY, JSON.stringify({
+    t: Date.now(), current: data.current, latitude, longitude,
+  }));
 }
 
 async function loadWeather() {
@@ -1124,6 +1138,295 @@ async function loadWeather() {
     setTimeout(() => { loadWeather(); }, 10000);
   }
 }
+
+/* ---------- 天气详情弹窗（hover 提示 + 点击天气块打开，扩展字段来自 Open-Meteo 接口） ---------- */
+
+const wxDlg = $('#wx-dlg');
+const wxBody = $('#wx-body');
+
+// 风向角度 → 中文方位（0°=北，45° 一档，337.5°~22.5° 均为北）
+function wxDir(deg) {
+  const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+  const d = Number(deg);
+  return Number.isFinite(d) ? `${dirs[Math.round((d % 360) / 45) % 8]}风` : '--';
+}
+
+// 预报日期 → 显示名（首日"今天"，其余"周X"）
+function wxDayName(iso, i) {
+  if (i === 0) return '今天';
+  const d = new Date(`${iso}T00:00`);
+  return Number.isNaN(d.getTime()) ? iso : `周${'日一二三四五六'[d.getDay()]}`;
+}
+
+/* 分时/7日温度折线：原生 SVG，viewBox 700×160，左右留白 34px，
+   每点上方标温度值（首位加大高亮），下方标时间/日期标签。 */
+const WX_CHART_W = 700;
+const WX_CHART_H = 160;
+const WX_CHART_PAD = 34;
+
+function wxChartSvg({ labels, values, extraLine = null, extraLabels = null, highlight = 0, labelCls = '', fixedDomain = null, unit = '°' }) {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${WX_CHART_W} ${WX_CHART_H}`);
+  const n = values.length;
+  if (!n) return svg;
+  const lo = fixedDomain ? fixedDomain[0] : (extraLine ? Math.min(...values, ...extraLine) : Math.min(...values));
+  const hi = fixedDomain ? fixedDomain[1] : (extraLine ? Math.max(...values, ...extraLine) : Math.max(...values));
+  const span = (hi - lo) || 1;
+  // 值域映射到 y∈[48, 128]（上方留温度标签、下方留时间标签）
+  const yOf = (v) => 128 - ((v - lo) / span) * 80;
+  const xOf = (i) => WX_CHART_PAD + (i / (n - 1 || 1)) * (WX_CHART_W - WX_CHART_PAD * 2);
+  const line = (vals, cls) => {
+    const p = document.createElementNS(svgNS, 'polyline');
+    p.setAttribute('points', vals.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' '));
+    p.setAttribute('class', `wx-chart-line ${cls || ''}`);
+    svg.appendChild(p);
+  };
+  line(values, '');
+  if (extraLine) line(extraLine, 'hi');
+  // 数据点 + 数值标签（折线首位 = 当前温度/今日，加大高亮）
+  const dot = (v, i, cls) => {
+    const c = document.createElementNS(svgNS, 'circle');
+    c.setAttribute('cx', xOf(i).toFixed(1));
+    c.setAttribute('cy', yOf(v).toFixed(1));
+    c.setAttribute('r', i === highlight ? 4 : 2.5);
+    c.setAttribute('class', `wx-chart-dot ${i === highlight ? 'cur' : (cls || '')}`);
+    svg.appendChild(c);
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', xOf(i).toFixed(1));
+    t.setAttribute('y', (yOf(v) - 10).toFixed(1));
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('font-size', i === highlight ? '15' : '12');
+    t.setAttribute('font-weight', i === highlight ? '700' : '500');
+    t.setAttribute('fill', i === highlight ? '#ff9500' : 'currentColor');
+    t.textContent = `${Math.round(v)}${unit}`;
+    svg.appendChild(t);
+  };
+  values.forEach(dot);
+  if (extraLine) extraLine.forEach((v, i) => {
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', xOf(i).toFixed(1));
+    t.setAttribute('y', (yOf(v) + 18).toFixed(1));
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('font-size', '12');
+    t.setAttribute('fill', 'currentColor');
+    t.setAttribute('opacity', '0.85');
+    t.textContent = `${Math.round(v)}${unit}`;
+    svg.appendChild(t);
+  });
+  // 底部时间/日期标签：首、尾必标，中间最多抽 6 个等距点
+  const show = new Set([0, n - 1]);
+  if (n <= 8) { for (let i = 1; i < n - 1; i++) show.add(i); }
+  else for (let i = 1; i <= 5; i++) show.add(Math.round((i * (n - 1)) / 6));
+  [...show].forEach((i) => {
+    const t = document.createElementNS(svgNS, 'text');
+    t.setAttribute('x', xOf(i).toFixed(1));
+    t.setAttribute('y', WX_CHART_H - 2);
+    t.setAttribute('text-anchor', i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle'));
+    t.setAttribute('font-size', '11');
+    t.setAttribute('fill', 'currentColor');
+    t.setAttribute('opacity', '0.75');
+    t.setAttribute('class', labelCls);
+    t.textContent = labels[i];
+    svg.appendChild(t);
+  });
+  return svg;
+}
+
+function wxChartBlock(title, svg, legendHtml) {
+  const holder = el('div'); // 真实元素容器（fragment 的 querySelector 在 append 前不可用）
+  if (title) holder.appendChild(el('div', 'wx-sep', title)); // 标题可空（tab 行自带标题）
+  const box = el('div', 'wx-chart-wrap');
+  box.appendChild(svg);
+  holder.appendChild(box);
+  if (legendHtml) {
+    const lg = el('div', 'wx-chart-legend');
+    lg.innerHTML = legendHtml; // 静态结构，无业务文本
+    holder.appendChild(lg);
+  }
+  return holder;
+}
+
+// 分时标签 "2026-12-10T14:00" → "14时"
+const wxHourLabel = (iso) => `${String(iso).slice(11, 13)}时`;
+
+function renderWxDetail(c, daily, hourly) {
+  const [ic, desc] = WMO[c.weather_code] || ['🌡️', '未知'];
+  wxBody.textContent = '';
+  // 头部合并区：左=图标+整体温度+描述，右=关键指标小表（体感/湿度/风/阵风/风向/气压/云量/降水/日出/日落）
+  const hero = el('div', 'wx-hero');
+  const heroMain = el('div', 'wx-hero-main');
+  heroMain.append(
+    el('div', 'wx-hero-temp', `${Math.round(c.temperature_2m)}°C`),
+    el('div', 'wx-hero-desc', `${ic} ${desc}`),
+  );
+  // 定位按钮：点击获取当前位置并重刷天气（主卡 + 详情）
+  const locBtn = el('button', 'wx-loc-btn', '📍');
+  locBtn.title = '获取当前位置';
+  locBtn.addEventListener('click', async () => {
+    if (!navigator.geolocation) { toast('浏览器不支持定位'); return; }
+    locBtn.classList.add('busy');
+    locBtn.textContent = '⋯';
+    const done = (ok) => {
+      locBtn.classList.remove('busy');
+      locBtn.textContent = '📍';
+      toast(ok ? '已定位并更新天气' : '定位失败，请检查权限');
+    };
+    try {
+      const coords = await new Promise((res, rej) => {
+        navigator.geolocation.getCurrentPosition(
+          (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+          rej,
+          { timeout: 10000, enableHighAccuracy: false },
+        );
+      });
+      // 立即用新坐标请求（主卡 + 详情数据源共用）
+      await refreshWeatherAt(coords.latitude, coords.longitude);
+      // 清坐标缓存让 loadWeather 走新坐标；写主卡缓存坐标供详情复用
+      try {
+        const cache = JSON.parse(localStorage.getItem(W_CACHE_KEY) || 'null');
+        if (cache) { cache.latitude = coords.latitude; cache.longitude = coords.longitude; localStorage.setItem(W_CACHE_KEY, JSON.stringify(cache)); }
+      } catch { /* 缓存读写失败忽略 */ }
+      loadWeather();
+      await loadWxDetail();
+      done(true);
+    } catch {
+      done(false);
+    }
+  });
+  heroMain.appendChild(locBtn);
+  const heroGrid = el('div', 'wx-hero-grid');
+  const hi = (k, v) => {
+    const d = el('div', 'hi');
+    d.append(el('span', 'k', k), el('span', 'v', v));
+    return d;
+  };
+  heroGrid.append(
+    hi('体感温度', `${Math.round(c.apparent_temperature)}°C`),
+    hi('相对湿度', `${c.relative_humidity_2m}%`),
+    hi('风速', `${c.wind_speed_10m} km/h`),
+    hi('阵风', `${c.wind_gusts_10m} km/h`),
+    hi('风向', wxDir(c.wind_direction_10m)),
+    hi('气压', `${c.surface_pressure} hPa`),
+    hi('云量', `${c.cloud_cover}%`),
+    hi('降水量', `${c.precipitation} mm`),
+    hi('日出', String(daily?.sunrise?.[0] || '').slice(11) || '--'),
+    hi('日落', String(daily?.sunset?.[0] || '').slice(11) || '--'),
+  );
+  hero.append(el('div', 'w-ic', ic), heroMain, heroGrid);
+  wxBody.appendChild(hero);
+  // 分时天气折线（24h，从当前小时起）
+  if (hourly?.time?.length && hourly.temperature_2m?.length) {
+    const labels = hourly.time.map(wxHourLabel);
+    const svg = wxChartSvg({ labels, values: hourly.temperature_2m, highlight: 0 });
+    wxBody.appendChild(wxChartBlock('分时天气（24 小时）', svg,
+      '<span class="lg"><span class="sw"></span>温度 (°C)</span>'));
+  }
+  // 未来 7 天：标题行（标题 + 温度/降雨 tab）+ 公用折线容器
+  if (daily?.time?.length) {
+    const days = daily.time.length;
+    const labels = daily.time.map((t, i) => wxDayName(t, i));
+    const chartData = { labels, highlight: 0 };
+    const drawChart = (mode) => {
+      if (mode === 'rain') {
+        // 降雨趋势：单线（日降水概率 %），值域固定 0-100 避免小幅波动被放大
+        return wxChartSvg({
+          ...chartData,
+          values: daily.time.map((_, i) => daily.precipitation_probability_max?.[i] ?? 0),
+          fixedDomain: [0, 100],
+          unit: '%',
+        });
+      }
+      // 温度趋势：双线（最高/最低）
+      return wxChartSvg({
+        ...chartData,
+        values: daily.temperature_2m_max,
+        extraLine: daily.temperature_2m_min,
+      });
+    };
+    // 标题行：左标题右 tabs
+    const sepRow = el('div', 'wx-sep-row');
+    const sepTitle = el('div', 'wx-sep', `未来 ${days} 天趋势`);
+    const tabs = el('div', 'wx-tabs');
+    const btnTemp = el('button', 'wx-tab on', '温度趋势');
+    const btnRain = el('button', 'wx-tab', '降雨趋势');
+    tabs.append(btnTemp, btnRain);
+    sepRow.append(sepTitle, tabs);
+    const chartWrap = wxChartBlock(null, drawChart('temp'),
+      '<span class="lg"><span class="sw hi"></span>最高温 (°C)</span>' +
+      '<span class="lg"><span class="sw lo"></span>最低温 (°C)</span>');
+    // tab 切换：公用同一折线容器，替换 svg 与图例
+    const onTab = (mode) => {
+      btnTemp.classList.toggle('on', mode === 'temp');
+      btnRain.classList.toggle('on', mode === 'rain');
+      const box = chartWrap.querySelector('.wx-chart-wrap');
+      const old = box.querySelector('svg');
+      const svg = drawChart(mode);
+      if (old) box.replaceChild(svg, old);
+      else box.appendChild(svg);
+      const lg = chartWrap.querySelector('.wx-chart-legend');
+      if (lg) {
+        lg.innerHTML = mode === 'rain'
+          ? '<span class="lg"><span class="sw rain"></span>降水概率 (%)</span>'
+          : '<span class="lg"><span class="sw hi"></span>最高温 (°C)</span>' +
+            '<span class="lg"><span class="sw lo"></span>最低温 (°C)</span>';
+      }
+    };
+    btnTemp.addEventListener('click', () => onTab('temp'));
+    btnRain.addEventListener('click', () => onTab('rain'));
+    wxBody.append(sepRow, chartWrap);
+  }
+}
+
+let wxLoading = false;
+async function loadWxDetail() {
+  if (wxLoading) return;
+  wxLoading = true;
+  wxBody.textContent = '';
+  wxBody.appendChild(el('div', 'wx-loading', '天气数据加载中…'));
+  // 坐标与主卡一致：优先上次请求缓存里的坐标，否则用 fallback
+  let lat = WEATHER_FALLBACK.latitude;
+  let lon = WEATHER_FALLBACK.longitude;
+  try {
+    const cache = JSON.parse(localStorage.getItem(W_CACHE_KEY) || 'null');
+    if (cache?.latitude != null && cache?.longitude != null) { lat = cache.latitude; lon = cache.longitude; }
+  } catch { /* 坐标缓存损坏：用 fallback */ }
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
+      `&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=24` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset` +
+      `&timezone=auto&forecast_days=7`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    renderWxDetail(data.current, data.daily, data.hourly);
+  } catch {
+    wxBody.textContent = '';
+    const err = el('div', 'wx-error', '天气详情加载失败');
+    const retry = el('button', 'ghost', '重试');
+    retry.addEventListener('click', () => loadWxDetail());
+    err.appendChild(retry);
+    wxBody.appendChild(err);
+  } finally {
+    wxLoading = false;
+  }
+}
+
+// 点击天气块打开详情弹窗（hover 有提示条，见 CSS .nb-weather::after）
+$('.nb-weather')?.addEventListener('click', () => {
+  wxDlg.showModal();
+  loadWxDetail();
+});
+$('#wx-close').addEventListener('click', () => wxDlg.close());
+// 点击遮罩关闭（与其它弹窗一致：点击落在 dialog 外部即关闭）
+wxDlg.addEventListener('click', (e) => {
+  const rect = wxDlg.getBoundingClientRect();
+  const inside =
+    e.clientX >= rect.left && e.clientX <= rect.right &&
+    e.clientY >= rect.top && e.clientY <= rect.bottom;
+  if (!inside) wxDlg.close();
+});
 
 // 定位（可选增强，纯后台）：成功后静默刷新一次天气（更精准），失败不影响页面
 (async () => {
@@ -1263,7 +1566,7 @@ function renderNbLinks() {
     for (const site of sites) {
       const link = el('div', 'nb-link');
       const ic = el('div', 'nb-link-ic', (site.name || '?').charAt(0));
-      const img = faviconImg(site.url, 32);
+      const img = faviconImg(site.url, 48);
       img.onerror = () => img.remove(); // 失败露首字母
       ic.appendChild(img);
       link.append(ic, el('div', 'nb-link-name', site.name));
@@ -1288,7 +1591,7 @@ renderNbLinks();
 // ---------- 游戏区：随机游戏封面展示 ----------
 // 数据链路：Gitee Contents API 拉 share-index.json（key 列表）→ 随机挑 1 个 key →
 // Contents API 拉 ankergames/detail/<key>.json（中英文名 + 封面）→
-// 渲染封面卡；每次打开 QTab 随机切换；点击跳 gamefinds 前台详情页。
+// 渲染封面卡；每次打开 MTabs 随机切换；点击跳 gamefinds 前台详情页。
 // 注意走 api/v5 域名（Access-Control-Allow-Origin: *），raw 域名无 CORS 头会被拦。
 const GAME_TOKEN = '5ebcc414df93776ccdb1681c0396e54b';
 const GAME_API_BASE = 'https://gitee.com/api/v5/repos/hesir00/games/contents';
@@ -1366,7 +1669,9 @@ function renderCoverError(bodyId, msg) {
 
 /* ---------- 影视/游戏悬浮详情浮层 ----------
    鼠标移到 #nb-movie / #nb-game 块上，上方展开浮动详情区（大封面 + 评分/类型/主演等 + 简介）；
-   浮层 fixed 定位不挤压布局；延迟 300ms 防误触；移出块与浮层即隐藏。 */
+   浮层 fixed 定位不挤压布局；延迟 100ms 防误触；隐藏用 document 级几何判定：
+   鼠标在「触发块 ∪ 块与浮层间走廊 ∪ 浮层」联合区内就保持（横穿邻居走向浮层不消失），
+   移出联合区 120ms 后收起。 */
 let nbHoverTimer = null;
 let nbHoverKind = null;
 const nbHoverPop = document.createElement('div');
@@ -1430,48 +1735,82 @@ function positionNbHoverPop(block) {
   nbHoverPop.style.left = Math.round(x) + 'px';
   nbHoverPop.style.top = Math.round(y) + 'px';
   nbHoverPop.style.visibility = '';
+  // 缓存最终几何（含块与浮层之间的走廊），供 document 级 mousemove 命中判定
+  const p = nbHoverPop.getBoundingClientRect();
+  nbHoverZone = {
+    block: { left: b.left, top: b.top, right: b.right, bottom: b.bottom },
+    // 走廊：块与浮层之间的 8px 空隙（横向取两者重叠范围），跨越间隙不算移出
+    corridor: {
+      left: Math.min(b.left, p.left), right: Math.max(b.right, p.right),
+      top: Math.min(b.bottom, p.bottom), bottom: Math.max(b.top, p.top),
+    },
+    pop: { left: p.left, top: p.top, right: p.right, bottom: p.bottom },
+  };
+}
+
+// 鼠标是否在悬浮保持区内（触发块 / 走廊 / 浮层任一命中）
+function inNbHoverZone(mx, my) {
+  if (!nbHoverZone) return false;
+  const hit = (r) => mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom;
+  return hit(nbHoverZone.block) || hit(nbHoverZone.pop) || hit(nbHoverZone.corridor);
 }
 
 function showNbHover(kind, block) {
   if (!renderNbHoverPop(kind)) return;
   clearTimeout(nbHoverTimer);
+  const b = block.getBoundingClientRect();
   nbHoverTimer = setTimeout(() => {
     if (nbHoverKind !== kind) return;
+    // 触发时鼠标已快速掠过离开块则不再弹出（防误触）
+    if (nbHoverX >= 0 &&
+        (nbHoverX < b.left || nbHoverX > b.right || nbHoverY < b.top || nbHoverY > b.bottom)) return;
     positionNbHoverPop(block);
     nbHoverPop.classList.add('on');
-  }, 300);
+  }, 100); // 100ms 防误触（原 300ms 反馈迟钝）
 }
 
 function hideNbHover() {
   clearTimeout(nbHoverTimer);
   nbHoverKind = null;
+  nbHoverZone = null;
   nbHoverPop.classList.remove('on');
 }
 
 function bindNbHover(block, kind) {
-  if (!block || block.dataset.nbHoverBound) { if (block) nbDetail[kind] = nbDetail[kind]; return; }
+  if (!block || block.dataset.nbHoverBound) return;
   block.dataset.nbHoverBound = '1';
   block.addEventListener('mouseenter', () => { nbHoverKind = kind; showNbHover(kind, block); });
-  block.addEventListener('mouseleave', (e) => {
-    // 移向浮层本身不隐藏（浮层与块有 8px 间隙，用缓清 timer 给跨越留时间）
+  block.addEventListener('mouseleave', () => {
+    // 隐藏统一交给 document 级 mousemove 几何判定（鼠标移出保持区 120ms 后收起）
     clearTimeout(nbHoverHideTimer);
     nbHoverHideTimer = setTimeout(() => {
-      const to = e.relatedTarget;
-      if (to && (nbHoverPop.contains(to) || block.contains(to))) return;
-      hideNbHover();
+      if (!nbHoverKind) return;
+      const zone = nbHoverZone;
+      if (!zone || !inNbHoverZone(nbHoverX, nbHoverY)) hideNbHover();
     }, 120);
   });
 }
 let nbHoverHideTimer = null;
-// 浮层自身 mouseleave 也隐藏；浮层内点击跳详情页
-nbHoverPop.addEventListener('mouseleave', (e) => {
-  clearTimeout(nbHoverHideTimer);
-  nbHoverHideTimer = setTimeout(() => {
-    const to = e.relatedTarget;
-    if (to && nbHoverPop.contains(to)) return;
-    hideNbHover();
-  }, 120);
-});
+let nbHoverZone = null;
+let nbHoverX = -1;
+let nbHoverY = -1;
+// document 级追踪：mousemove 持续记录坐标（mouseleave 判定时用最近位置，不怕事件时序）
+document.addEventListener('mousemove', (e) => {
+  nbHoverX = e.clientX;
+  nbHoverY = e.clientY;
+  // 浮层展开时移出保持区 → 120ms 后收起；期间回到区内（横穿邻居）则取消收起
+  if (nbHoverKind && nbHoverZone && nbHoverPop.classList.contains('on')) {
+    if (!inNbHoverZone(nbHoverX, nbHoverY)) {
+      clearTimeout(nbHoverHideTimer);
+      nbHoverHideTimer = setTimeout(() => {
+        if (nbHoverKind && nbHoverZone && !inNbHoverZone(nbHoverX, nbHoverY)) hideNbHover();
+      }, 120);
+    } else {
+      clearTimeout(nbHoverHideTimer);
+    }
+  }
+}, { passive: true });
+// 浮层内点击跳详情页
 nbHoverPop.addEventListener('click', () => {
   const d = nbDetail[nbHoverKind];
   if (d?.detailUrl) openUrl(d.detailUrl);
@@ -1931,40 +2270,79 @@ function letterColor(text) {
   return ICON_COLORS[h % ICON_COLORS.length];
 }
 
-// 图标多级降级：站点 /favicon.ico → Chrome 缓存(_favicon，扩展内) → favicon.im 镜像 → 首字母色块
-// 很多站点（知乎/淘宝等）的 favicon.ico 会 302 跳转或 404，镜像源保证兜底；
-// 网络不通时请求可能一直挂起（onerror 不触发），所以每级加超时
-function faviconImg(url, size = 128) {
+// 图标获取：并行探测全部源，最终展示分辨率最高的一张——有高清的显示高清的，没有才用下一级。
+// 旧顺序链「首个达标即锁定」的模糊根因：32px 的 favicon.ico 先到就锁死，即便镜像有 512px 也不再尝试。
+// 现在各源（Chrome 缓存 _favicon → 站点 /favicon.ico → favicon.im 镜像）同时探测：
+// - 任一源成功立即先显示（首字母尽快隐藏，不等最慢的源）；
+// - 更高分辨率的源随后到达就原地换图（缓存命中秒换，has-icon 状态保持不闪烁）；
+// - 全部探测结束后兜底对齐一次，确保最终展示的就是最高清那张；
+// - 所有源都失败才移除图片，露出首字母色块。
+// svg 矢量图无固定分辨率，视为最高级，之后不会被位图替换。
+// 每源 6s 超时：网络不通时请求可能一直挂起（onerror 不触发）。
+// size 语义 = 槽位实际显示像素（dock 46 / 常用 40 / 弹窗 60 / 网格 72…）。
+function faviconImg(url, size = 72) {
   const img = el('img');
   const tries = [];
-  // Chrome 内置缓存优先：最高 128px，比站点 favicon.ico（常见仅 16/32px）清晰得多
+  // Chrome 内置缓存：请求 2 倍槽位（高分屏预留），命中即高清且零网络请求
   if (hasChrome && chrome.runtime?.getURL) {
-    tries.push(chrome.runtime.getURL(`_favicon/?pageUrl=${encodeURIComponent(url)}&size=${size}`));
+    tries.push(chrome.runtime.getURL(`_favicon/?pageUrl=${encodeURIComponent(url)}&size=${Math.min(128, size * 2)}`));
   }
   try { tries.push(new URL(url).origin + '/favicon.ico'); } catch { /* 忽略非法网址 */ }
   const dom = domOf(url);
   if (dom) tries.push(`https://favicon.im/${dom}?larger=true`);
+  if (!tries.length) { img.remove(); return img; }
 
-  let i = 0;
-  let timer = null;
-  const next = () => {
-    clearTimeout(timer);
-    i += 1;
-    if (i < tries.length) load(tries[i]);
-    else img.remove(); // 全部失败：露出底下的首字母色块
+  const isSvgSrc = (src) => /(\.svg(\?|$)|image\/svg)/i.test(src || '');
+  const pool = [];           // 全部成功源 [{ src, w }]，可见图意外失败时按分辨率取备选
+  const burned = new Set();  // 在可见图上加载失败过的 src，不再重试
+  let best = null;           // 当前分辨率最高的成功源
+  let settled = 0;           // 已终结（成功/失败/超时）的探测数
+  let shown = false;         // 可见图是否已设置过 src
+  let done = false;          // 是否全部探测结束
+
+  const show = (cand) => { shown = true; img.src = cand.src; };
+  const pickBest = () => pool.filter((c) => !burned.has(c.src)).sort((a, b) => b.w - a.w)[0];
+  const finish = () => {
+    if (done) return;
+    done = true;
+    const alt = pickBest();
+    if (!alt) { img.remove(); return; } // 全灭：露出首字母色块
+    if (!shown || img.getAttribute('src') !== alt.src) show(alt); // 兜底对齐到最高清
   };
-  const load = (src) => {
-    img.src = src;
-    // 6s 内既没加载成功也没报错就视为失败，切下一个源
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (!img.complete || img.naturalWidth === 0) next();
-    }, 6000);
+  // 每源独立 Image 探测：成功登记进池，若刷新最高分且可见图还没锁 SVG 就先显示/升级
+  const probe = (src) => {
+    const im = new Image();
+    let over = false;
+    const settle = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      settled += 1;
+      if (settled >= tries.length) finish();
+    };
+    const timer = setTimeout(settle, 6000);
+    im.onload = () => {
+      if (over) return;
+      const cand = { src, w: isSvgSrc(src) ? Infinity : im.naturalWidth };
+      pool.push(cand);
+      if ((!best || cand.w > best.w) && !done && !burned.has(src)) {
+        best = cand;
+        show(cand); // 首个成功立即显示，更高清的到达后原地升级
+      }
+      settle();
+    };
+    im.onerror = settle;
+    im.src = src;
   };
-  img.onload = () => clearTimeout(timer);
-  img.onerror = next;
-  if (tries.length) load(tries[0]);
-  else img.remove();
+  // 可见图加载失败（如缓存被清）：换成功池里下一高清张；探测未结束时等后续源再试
+  img.onerror = () => {
+    burned.add(img.getAttribute('src'));
+    best = pickBest() || null; // 失败源出局，后续探测的升级判断以可用池为准
+    const alt = pickBest();
+    if (alt) show(alt);
+    else if (done) img.remove();
+  };
+  tries.forEach(probe);
   return img;
 }
 
@@ -1998,7 +2376,7 @@ function buildIcon(shortcut) {
     img.onerror = () => { icon.classList.remove('has-icon'); img.remove(); }; // 记录地址失效：露字母
     icon.appendChild(bindIconLoaded(icon, img));
   } else {
-    icon.appendChild(bindIconLoaded(icon, faviconImg(shortcut.url)));
+    icon.appendChild(bindIconLoaded(icon, faviconImg(shortcut.url, 72)));
   }
   return icon;
 }
@@ -2096,7 +2474,7 @@ function renderDock() {
       img.onerror = () => { icon.classList.remove('has-icon'); img.remove(); };
       icon.appendChild(bindIconLoaded(icon, img));
     } else {
-      icon.appendChild(bindIconLoaded(icon, faviconImg(s.url)));
+      icon.appendChild(bindIconLoaded(icon, faviconImg(s.url, 46)));
     }
     item.appendChild(icon);
 
@@ -2195,11 +2573,11 @@ async function renderTopSites() {
       img.onerror = () => {
         icon.classList.remove('has-icon');
         img.remove();
-        icon.appendChild(bindIconLoaded(icon, faviconImg(site.url)));
+        icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 64)));
       };
       icon.appendChild(bindIconLoaded(icon, img));
     } else {
-      icon.appendChild(bindIconLoaded(icon, faviconImg(site.url)));
+      icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 64)));
     }
     cell.appendChild(icon);
 
@@ -2323,7 +2701,7 @@ function renderDraftIcon() {
     img.onerror = () => { dlgIcon.classList.remove('has-icon'); img.remove(); };
     dlgIcon.appendChild(bindIconLoaded(dlgIcon, img));
   } else {
-    dlgIcon.appendChild(bindIconLoaded(dlgIcon, faviconImg(draft.url || '')));
+    dlgIcon.appendChild(bindIconLoaded(dlgIcon, faviconImg(draft.url || '', 60)));
   }
 }
 
@@ -2400,7 +2778,8 @@ function probeIconUrl(url) {
   });
 }
 
-// 8 色背景预设色板：点选即应用到预览，再点同一颜色取消（恢复按名称自动配色）
+// 8 色背景预设色板 + 末位自定义色点：点选预设即应用到预览，再点同一颜色取消（恢复按名称自动配色）；
+// 自定义色点唤起系统取色器（input[type=color]），拖动取色实时预览，再次点自定义色点也可取消
 function paintIconColors() {
   const box = $('#icon-colors');
   if (!box) return;
@@ -2417,7 +2796,28 @@ function paintIconColors() {
     });
     box.appendChild(dot);
   });
+  // 自定义色点：draft.iconColor 不在 8 预设内即视为自定义色，实色显示 + 选中描边
+  const custom = draft.iconColor && !ICON_COLORS.includes(draft.iconColor) ? draft.iconColor : null;
+  const cdot = el('button', 'dlg-color-dot custom' + (custom ? ' sel has-color' : ''));
+  cdot.type = 'button';
+  if (custom) cdot.style.setProperty('--custom-color', custom);
+  cdot.title = '自定义颜色';
+  cdot.setAttribute('aria-label', '自定义颜色');
+  cdot.addEventListener('click', () => {
+    if (custom) { draft.iconColor = null; renderDraftIcon(); return; } // 再点取消
+    const picker = $('#icon-color-custom');
+    if (!picker) return;
+    picker.value = custom || draft.iconColor || '#007aff'; // 取色器起点=当前色
+    picker.click(); // 唤起系统取色器
+  });
+  box.appendChild(cdot);
 }
+
+// 系统取色器：拖动实时预览（input 事件），确认即应用；关闭不选不改动
+$('#icon-color-custom')?.addEventListener('input', () => {
+  draft.iconColor = $('#icon-color-custom').value;
+  renderDraftIcon();
+});
 
 $('#icon-auto').addEventListener('click', async () => {
   const url = draft.url || $('#f-url').value.trim();
@@ -2980,8 +3380,8 @@ async function loadRandomWallpaper() {
   randomLoading = true;
   const btn = $('#btn-random');
   btn.disabled = true;
-  const origText = btn.textContent;
-  btn.textContent = '切换中…';
+  btn.setAttribute('aria-busy', 'true');
+  btn.title = '壁纸切换中…';
   try {
     const api = pickWallpaperApi();
     const url = api.url
@@ -3024,35 +3424,14 @@ async function loadRandomWallpaper() {
   } finally {
     randomLoading = false;
     btn.disabled = false;
-    btn.textContent = origText;
-  }
-}
-
-// 用激活的天气接口拉当前天气（返回 {temp, city} 或 null）
-// 注意：函数名不能叫 loadWeather —— 会覆盖上面主流程的 loadWeather（同名声明后者胜出），
-// 那样云笔记里的天气块就永远不渲染了。
-async function fetchWeatherFromApi() {
-  try {
-    const api = apiConfig.weatherApis[apiConfig.weatherActive] || BUILTIN_WEATHER_APIS[0];
-    const res = await fetch(PROXY.api(api.url));
-    if (!res.ok) return null;
-    const j = await res.json();
-    // 兼容两种响应：{code:200,data:{temp,city,text}} / Open-Meteo 的 current_weather
-    if (j && typeof j === 'object' && j.data && typeof j.data === 'object') {
-      return { temp: j.data.temp, city: j.data.city || '', text: j.data.text || '' };
-    }
-    if (j && j.current_weather) {
-      return { temp: Math.round(j.current_weather.temperature), city: '', text: '' };
-    }
-    return null;
-  } catch {
-    return null;
+    btn.removeAttribute('aria-busy');
+    btn.title = '壁纸切换';
   }
 }
 
 $('#btn-random').addEventListener('click', loadRandomWallpaper);
 
-/* ---------- 云同步（CNB QTabData 仓库） ---------- */
+/* ---------- 云同步（CNB MTabsData 仓库） ---------- */
 
 // CNB 的 OpenAPI 没有文件写入端点，唯一写路径是 git Smart HTTP push。
 // 这里实现最小 git 客户端：本地组 blob/tree/commit 对象 → packfile → POST git-receive-pack。
@@ -3316,7 +3695,7 @@ const GIT = {
     const treeSha = await GIT.objSha('tree', rootTreeContent);
 
     // 4. commit 对象
-    const author = 'QTab Sync <qtab@sync>';
+    const author = 'MTabs Sync <mtabs@sync>';
     const ts = Math.floor(Date.now() / 1000);
     const tz = '+0800';
     const commitLines = [
@@ -3344,7 +3723,7 @@ const GIT = {
 
     // 6. 命令流：update 命令 + flush-pkt + packfile
     const cmdStr = GIT.pktLine(
-      `${parentSha || '0'.repeat(40)} ${commitSha} refs/heads/${branch}\u0000report-status agent=qtab-sync`
+      `${parentSha || '0'.repeat(40)} ${commitSha} refs/heads/${branch}\u0000report-status agent=mtabs-sync`
     );
     const cmdBuf = enc.encode(cmdStr + '0000');
 
@@ -3402,6 +3781,40 @@ const CLOUD = {
     if (res.status === 404) return null; // 云端还没有数据
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
+  },
+
+  /* ---------- 版本更新检查（qtab.json 的 app 字段管理最新版本） ----------
+     云端 qtab.json 约定：{ "app": { "version": "1.2.0", "download": "https://..." } }
+     当前版本取自 manifest.json；当前 < 云端即显示绿色呼吸按钮，点击跳下载地址。 */
+  semverGt(a, b) {
+    const pa = String(a || '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '').split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      if ((pa[i] || 0) > (pb[i] || 0)) return true;
+      if ((pa[i] || 0) < (pb[i] || 0)) return false;
+    }
+    return false; // 相等
+  },
+
+  async checkUpdate() {
+    try {
+      const remote = await CLOUD.pull();
+      const app = remote?.app;
+      if (!app?.version) return; // 云端未配置版本信息：不提示
+      const cur = chrome?.runtime?.getManifest?.().version
+        || '1.1.0'; // 预览环境兜底（与 manifest 当前版本一致）
+      if (!CLOUD.semverGt(app.version, cur)) return; // 无新版本
+      // 顶部绿色呼吸按钮：有新版本：版本号
+      const btn = $('#update-btn');
+      if (!btn) return;
+      btn.textContent = `有新版本：${app.version}`;
+      btn.title = app.download ? '点击前往下载' : '';
+      btn.classList.remove('hidden');
+      btn.addEventListener('click', () => {
+        if (app.download) openNewTab(app.download);
+        else toast('云端未配置下载地址');
+      }, { once: true });
+    } catch { /* 云端不可达：静默跳过 */ }
   },
 
   // 推送：走 git Smart HTTP
@@ -3814,8 +4227,10 @@ $('#auth-form').addEventListener('submit', async (e) => {
       await USER_FILE.write(configPath, snap);
       userFilePathCache = configPath; // 记住路径，后续自动同步免碰 userList
 
-      // userList 条目带 config 字段，指向用户配置文件
+      // userList 条目带 config 字段，指向用户配置文件；
+      // id = 16 位唯一标识（与访问统计同源），注册后以它作为该用户的 id
       users.push({
+        id: STATS.uid(),
         username: user,
         password: MD5(pass),
         registeredAt: now,
@@ -4228,8 +4643,8 @@ function openBmContextMenu(e, item, isRepo) {
   openItem.addEventListener('click', () => { closeContextMenu(); openUrl(url); });
   ctx.appendChild(openItem);
 
-  // 添加到 QTab 桌面：默认第 2 页（不存在则先创建空白页）
-  const addAppItem = el('div', 'ctx-item', '添加到 QTab 桌面');
+  // 添加到 MTabs 桌面：默认第 2 页（不存在则先创建空白页）
+  const addAppItem = el('div', 'ctx-item', '添加到 MTabs 桌面');
   addAppItem.addEventListener('click', async () => {
     closeContextMenu();
     // 目标页：第 2 页（数组下标 1）；没有就先创建
@@ -4348,24 +4763,11 @@ const fbError = $('#fb-error');
 const fbSubmit = $('#fb-submit');
 
 function openFeedback() {
-  $('#fb-user').textContent = state.currentUser?.username || '未登录';
   fbError.textContent = '';
   fbEditor.innerHTML = '';
   fbDlg.showModal();
   fbEditor.focus();
 }
-
-// 富文本工具条：mousedown 阻止默认，避免点击按钮时丢失编辑器选区
-$('#fb-tools').addEventListener('mousedown', (e) => {
-  if (e.target.closest('button[data-cmd]')) e.preventDefault();
-});
-$('#fb-tools').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-cmd]');
-  if (!btn) return;
-  e.preventDefault();
-  fbEditor.focus();
-  document.execCommand(btn.dataset.cmd, false, null);
-});
 
 // 粘贴强制纯文本：避免外部富文本样式/脚本混入提交内容
 fbEditor.addEventListener('paste', (e) => {
@@ -4383,6 +4785,93 @@ fbDlg.addEventListener('click', (e) => {
     e.clientY >= rect.top && e.clientY <= rect.bottom;
   if (!inside) fbDlg.close();
 });
+
+/* ---------- 用户访问统计 ----------
+   唯一标识：16 位随机码存 localStorage（长期，跨用户共享设备标识）；
+   24 小时为一个上报周期：周期内每次打开新标签页只在本地累计访问次数，
+   距上次上报 ≥24h 才 pull→合并→push stats.json（git push 重，必须节流）；
+   云端按 uid 合并：firstSeen 保留首次、visits 累加、lastSeen 取最新；
+   注册时把 uid 写入 userList 条目的 id 字段（唯一标识作为用户 id）。 */
+const STATS = {
+  file: 'stats.json',
+  KEY_UID: 'mtabs-uid',           // 16 位唯一标识（长期）
+  KEY_WIN: 'mtabs-stats-window',  // 上次成功上报的时间戳
+  KEY_PEND: 'mtabs-stats-pending', // 周期内累计、尚未上报的访问次数
+
+  // 16 位随机码（A-Za-z0-9）：crypto.getRandomValues 优先，localStorage 持久化
+  uid() {
+    let u = null;
+    try { u = localStorage.getItem(this.KEY_UID); } catch { /* 沙箱受限 */ }
+    if (u && u.length === 16) return u;
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const buf = new Uint32Array(16);
+    if (window.crypto?.getRandomValues) crypto.getRandomValues(buf);
+    else for (let i = 0; i < 16; i++) buf[i] = Math.floor(Math.random() * 4294967296);
+    u = [...buf].map((n) => chars[n % chars.length]).join('');
+    try { localStorage.setItem(this.KEY_UID, u); } catch { /* 会话内沿用 */ }
+    return u;
+  },
+
+  // 环境：系统 / 浏览器 / 屏宽（Edge UA 含 Chrome，先判 Edge）
+  env() {
+    const ua = navigator.userAgent;
+    const os = /Windows/i.test(ua) ? 'Windows'
+      : /Android/i.test(ua) ? 'Android'
+      : /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+      : /Mac OS X/i.test(ua) ? 'macOS'
+      : /Linux/i.test(ua) ? 'Linux' : '其他';
+    const browser = /Edg\//i.test(ua) ? 'Edge'
+      : /OPR\//i.test(ua) ? 'Opera'
+      : /Firefox\//i.test(ua) ? 'Firefox'
+      : /Chrome\//i.test(ua) ? 'Chrome'
+      : /Safari\//i.test(ua) ? 'Safari' : '其他';
+    return { os, browser, screen: String(screen.width) };
+  },
+
+  async pull() {
+    const res = await fetch(CLOUD.api(`raw/main/${this.file}`), { headers: CLOUD.headers() });
+    if (res.status === 404) return {};
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const j = await res.json();
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+  },
+
+  // 每次打开新标签页调用（init 内不 await，后台静默，失败不影响使用）
+  async beat() {
+    try {
+      const now = Date.now();
+      const last = Number(localStorage.getItem(this.KEY_WIN) || 0);
+      const pending = Number(localStorage.getItem(this.KEY_PEND) || 0) + 1;
+      localStorage.setItem(this.KEY_PEND, String(pending)); // 先持久化计数再判断，失败不丢
+      if (last && now - last < 24 * 3600 * 1000) return; // 24h 周期内：只累计不上报
+
+      const list = await this.pull();
+      const id = this.uid();
+      const prev = list[id] || {};
+      list[id] = {
+        id,
+        os: this.env().os,
+        browser: this.env().browser,
+        screen: this.env().screen,
+        username: state.currentUser?.username || prev.username || '', // 注册用户关联
+        visits: (prev.visits || 0) + pending, // 累计：云端已有 + 本周期未上报
+        firstSeen: prev.firstSeen || new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+      };
+      await GIT.pushFile({
+        repoUrl: CLOUD.repoUrl,
+        token: CLOUD.token,
+        branch: 'main',
+        filePath: this.file,
+        content: JSON.stringify(list, null, 2),
+        message: `stats beat ${id} ${new Date().toISOString()}`,
+      });
+      // push 成功才推进周期窗口并清计数（失败下个周期重试，不丢访问量）
+      localStorage.setItem(this.KEY_WIN, String(now));
+      localStorage.removeItem(this.KEY_PEND);
+    } catch { /* 统计静默失败：不影响任何功能 */ }
+  },
+};
 
 $('#fb-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -4591,6 +5080,8 @@ $('#bm-backup').addEventListener('click', backupBookmarks);
   buildFlipClock($('#time')); // 翻页时钟：构建 6 张翻卡后再启动 tick
   tick();
   setInterval(tick, 1000);
+  STATS.beat(); // 访问统计：24h 周期节流上报，后台静默不阻塞首屏
+  CLOUD.checkUpdate(); // 版本检查：云端 qtab.json app.version 高于当前则顶部呼吸提示
   renderCalendar();
   applyDark();
   syncEngine();

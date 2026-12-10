@@ -22,7 +22,6 @@
   --mini-4: #af52de;
   --accent: #007aff;
   /* 设置区三按钮功能色（浅色主题）：壁纸=蓝 / 书签=绿 / 云同步=橙 */
-  --set-wallpaper: #007aff;
   --set-bookmark: #34c759;
   --set-sync: #ff9500;
   /* 分段控件选中态底色（auth-tabs / seg 等胶囊分段共用） */
@@ -61,7 +60,6 @@ html[data-theme='dark'] {
   --accent: #0a84ff;
   --seg-active: #636366;
   /* 设置区三按钮功能色（深色主题）：壁纸=蓝 / 书签=绿 / 云同步=橙 */
-  --set-wallpaper: #0a84ff;
   --set-bookmark: #30d158;
   --set-sync: #ff9f0a;
   --search-bg: var(--glass);
@@ -161,13 +159,19 @@ body.has-image #wall::after {
 .page-view .cards-wrap {
   margin-top: 209px;
 }
-/* ---------- 左侧页面指示器 ---------- */
-.pager {
+/* ---------- 左侧页面指示器与独立壁纸入口 ---------- */
+.pager-stack {
   position: fixed;
   left: 18px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.pager {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -213,6 +217,38 @@ body.has-image #wall::after {
 .pager-add:hover {
   background: var(--hover);
   transform: scale(1.1);
+}
+.wallpaper-fab {
+  width: 46px;
+  height: 46px;
+  padding: 7px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--card-border);
+  border-radius: 50%;
+  background: var(--glass-strong);
+  backdrop-filter: var(--blur-s);
+  -webkit-backdrop-filter: var(--blur-s);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.wallpaper-fab .icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.wallpaper-fab:hover:not(:disabled) {
+  transform: scale(1.1);
+  box-shadow: var(--shadow-mac);
+}
+.wallpaper-fab:disabled { cursor: wait; opacity: 0.75; }
+.wallpaper-fab:disabled .icon { animation: wallpaper-spin 1s linear infinite; }
+@keyframes wallpaper-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-fab { transition: none; }
+  .wallpaper-fab:disabled .icon { animation: none; }
 }
 
 /* ---------- 空白页：自有标签网格 ----------
@@ -389,6 +425,47 @@ body.has-image #wall::after {
 }
 .imm-btn:hover { background: var(--hover); }
 
+/* ---------- 版本更新按钮：绿色呼吸效果（有新版本时页面右下角显示） ---------- */
+.update-btn {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  padding: 7px 14px;
+  border: 1px solid rgba(52, 199, 89, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #1d8a3e;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  animation: update-breath 2.2s ease-in-out infinite;
+  z-index: 70; /* 高于卡片/搜索 60，低于右键菜单 130 */
+}
+.update-btn:hover {
+  background: rgba(52, 199, 89, 0.22);
+  animation-play-state: paused;
+}
+[data-theme='dark'] .update-btn {
+  color: #4cd964;
+  border-color: rgba(76, 217, 100, 0.5);
+  background: rgba(30, 34, 40, 0.8);
+}
+@keyframes update-breath {
+  0%, 100% {
+    box-shadow: var(--shadow-card), 0 0 0 0 rgba(52, 199, 89, 0.45);
+  }
+  50% {
+    box-shadow: var(--shadow-card), 0 0 0 8px rgba(52, 199, 89, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-btn { animation: none; }
+}
+
 /* ---------- 沉浸展示层：翻页时钟全屏居中 ----------
    #time 整块移入 #imm-clock（DOM 引用不变，tick 照常驱动），
    字号改大 → 翻卡 em 尺寸整体放大。 */
@@ -437,7 +514,7 @@ body.has-image #wall::after {
 .page.zen .cards-wrap {
   display: none;
 }
-.page.zen .pager {
+.page.zen .pager-stack {
   display: none;
 }
 
@@ -773,7 +850,7 @@ html[data-theme='dark'] .search-box {
   cursor: pointer;
 }
 .swatch.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-/* 壁纸/书签/云同步三按钮：一行横向分散对齐（两端 + 中间均分） */
+/* 书签/云同步两按钮：一行横向分散对齐 */
 .cc-actions {
   display: flex;
   justify-content: space-between;
@@ -784,8 +861,7 @@ html[data-theme='dark'] .search-box {
   flex: 1;
   min-width: 0;
 }
-/* 三按钮功能色区分：壁纸=蓝 / 所有书签=绿 / 云同步=橙（色值走主题变量） */
-#btn-random { background: var(--set-wallpaper); }
+/* 功能色区分：所有书签=绿 / 云同步=橙（色值走主题变量） */
 #bm-entry { background: var(--set-bookmark); }
 #sync-btn { background: var(--set-sync); }
 .btn-row { display: flex; gap: 6px; margin-top: 8px; }
@@ -915,6 +991,7 @@ html[data-theme='dark'] .search-box {
 .nb-dim { opacity: 0.8; font-size: var(--fs-sm); }
 
 /* 天气块 */
+.nb-weather { position: relative; cursor: pointer; }
 .nb-weather-body {
   flex: 1;
   display: flex;
@@ -924,6 +1001,30 @@ html[data-theme='dark'] .search-box {
 .nb-weather-body .w-ic { font-size: 34px; line-height: 1; }
 .nb-weather-body .w-desc { font-size: var(--fs-base); font-weight: 600; margin-top: 4px; }
 .nb-weather-body .w-temp { font-size: var(--fs-xs); opacity: 0.9; margin-top: 2px; }
+/* hover 提示条：鼠标移入天气块时浮现"点击查看更多天气信息" */
+.nb-weather::after {
+  content: '点击查看更多天气信息';
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%) translateY(4px);
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.nb-weather:hover::after,
+.nb-weather:focus-within::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 
 /* 下班时间块 */
 .nb-offwork-body {
@@ -1050,9 +1151,9 @@ html[data-theme='dark'] .search-box {
 .nb-hover-pop {
   position: fixed;
   z-index: 90; /* 低于右键菜单 130，高于卡片/搜索 60 */
-  width: 320px;
+  width: 400px;
   max-width: calc(100vw - 24px);
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--card-border);
   border-radius: 16px;
   background: var(--glass-strong);
@@ -1072,10 +1173,10 @@ html[data-theme='dark'] .search-box {
   cursor: pointer;
 }
 .nb-hover-pop.hidden { display: none; }
-.nbhp-head { display: flex; gap: 12px; }
+.nbhp-head { display: flex; gap: 14px; }
 .nbhp-cover {
-  width: 84px;
-  height: 118px;
+  width: 132px;
+  height: 188px;
   flex: none;
   object-fit: cover;
   object-position: top center;
@@ -1855,6 +1956,143 @@ dialog::backdrop {
 }
 #dlg-title { margin: 0 0 14px; font-size: var(--fs-md); font-weight: 600; text-align: center; }
 
+/* ---------- 天气详情弹窗 ---------- */
+#wx-dlg {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(760px, calc(100vh - 32px));
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+#wx-dlg:not([open]) { display: none; } /* 不占布局 */
+.wx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.wx-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.wx-close {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.wx-close:hover { background: var(--border); color: var(--fg); }
+.wx-body { padding: 14px 16px 16px; overflow-y: auto; }
+/* 弹窗内滚动条：细圆条，悬停加深（与书签抽屉一致） */
+.wx-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.wx-body::-webkit-scrollbar-track { background: transparent; }
+.wx-body::-webkit-scrollbar-thumb {
+  background: var(--muted);
+  opacity: 0.4;
+  border-radius: 999px;
+}
+.wx-body::-webkit-scrollbar-thumb:hover { background: var(--fg); }
+/* 头部合并区：左侧图标+大温度+描述，右侧关键指标两列小表 */
+.wx-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--hover);
+}
+.wx-hero .w-ic { font-size: 46px; line-height: 1; flex: none; }
+.wx-hero-main { flex: none; }
+.wx-hero-temp { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wx-hero-desc { font-size: var(--fs-base); font-weight: 600; margin-top: 2px; white-space: nowrap; }
+/* 定位按钮：描述右侧小圆钮，点击获取当前位置刷新天气 */
+.wx-loc-btn {
+  margin-top: 4px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.wx-loc-btn:hover { background: var(--border); color: var(--fg); }
+.wx-loc-btn.busy { opacity: 0.6; pointer-events: none; }
+.wx-hero-grid {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 18px;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+.wx-hero-grid .hi { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.wx-hero-grid .hi .k { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.wx-hero-grid .hi .v { font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 7 日趋势标题行：标题 + tab 切换（温度/降雨公用一条折线） */
+.wx-sep-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wx-tabs { display: flex; gap: 6px; }
+.wx-tab {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.wx-tab:hover { color: var(--fg); }
+.wx-tab.on { background: var(--accent); color: #fff; }
+.wx-tab.on:hover { color: #fff; }
+.wx-sep { font-size: var(--fs-xs); color: var(--muted); margin: 12px 0 6px; }
+.wx-loading { padding: 30px 0; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
+.wx-error { padding: 24px 0; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
+.wx-error button { margin-top: 10px; }
+
+/* 分时/7 日温度折线（原生 SVG 绘制，主题变量取色） */
+.wx-chart-wrap {
+  position: relative;
+  margin-top: 4px;
+  border-radius: 12px;
+  background: var(--hover);
+  padding: 8px 4px 2px;
+  padding-bottom: 15px;
+  overflow: hidden;
+}
+.wx-chart-wrap svg { display: block; width: 100%; height: auto; }
+.wx-chart-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.wx-chart-dot { fill: var(--accent); }
+.wx-chart-dot.cur { fill: #ff9500; }
+.wx-chart-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wx-chart-legend .lg { display: flex; align-items: center; gap: 5px; }
+.wx-chart-legend .sw { width: 14px; height: 2.5px; border-radius: 2px; background: var(--accent); }
+.wx-chart-legend .sw.hi { background: #ff9500; }
+/* 7 日折线：双线（最高温橙 / 最低温蓝）；降雨单线（青绿） */
+.wx-chart-line.hi { stroke: #ff9500; }
+.wx-chart-line.lo { stroke: #5ac8fa; }
+.wx-chart-line.rain { stroke: #34c759; }
+.wx-chart-dot.rain { fill: #34c759; }
+.wx-chart-legend .sw.lo { background: #5ac8fa; }
+.wx-chart-legend .sw.rain { background: #34c759; }
+
 /* ---------- 所有书签：右侧滑出抽屉（左标签组 / 右标签） ---------- */
 .bm-mask {
   position: fixed;
@@ -2081,10 +2319,10 @@ dialog::backdrop {
   gap: 6px;
   flex: 1;
 }
-/* 图标背景色 8 色预设（编辑弹窗），选中项描边高亮 */
+/* 图标背景色 8 色预设 + 自定义自由选色（编辑弹窗），选中项描边高亮 */
 .dlg-colors {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  grid-template-columns: repeat(9, 1fr);
   gap: 5px;
   margin-top: 2px;
 }
@@ -2101,6 +2339,23 @@ dialog::backdrop {
 .dlg-color-dot.sel {
   border-color: var(--fg);
   box-shadow: 0 0 0 2px var(--glass-strong);
+}
+/* 自定义色点：未选时彩虹环暗示「任意颜色」，选中后实色显示当前自定义色 */
+.dlg-color-dot.custom {
+  background: conic-gradient(#ff3b30, #ff9500, #34c759, #00b3a4, #007aff, #5856d6, #af52de, #ff3b30);
+}
+.dlg-color-dot.custom.has-color {
+  background: var(--custom-color);
+}
+/* 原生取色 input 仅作系统色盘载体：视觉隐藏，JS 程序化点击唤起 */
+#icon-color-custom {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
 }
 .field { margin-bottom: 10px; }
 .field label {
@@ -2217,32 +2472,6 @@ dialog::backdrop {
   -webkit-backdrop-filter: var(--blur-card);
 }
 #fb-title { margin: 0 0 10px; font-size: var(--fs-md); font-weight: 600; text-align: center; }
-.fb-meta {
-  margin-bottom: 10px;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-.fb-meta b { color: var(--fg); font-weight: 500; }
-.fb-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.fb-tools button {
-  min-width: 30px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  font-size: var(--fs-sm);
-}
-.fb-tools button:hover { background: var(--hover); }
 .fb-editor {
   min-height: 130px;
   max-height: 260px;

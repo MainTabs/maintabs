@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "QTab标签页",
+  "name": "MTabs标签页",
   "version": "1.1.0",
   "description": "多引擎搜索、常用网址导航、壁纸、时钟，外加标签页管理弹窗",
   "permissions": [
@@ -35,7 +35,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "QTab标签页"
+    "default_title": "MTabs标签页"
   },
   "icons": {
     "16": "icons/icon16.png",
