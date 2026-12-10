@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>起始页</title>
+  <link rel="stylesheet" href="newtab.css?v=m40" />
+</head>
+<body>
+  <div id="wall"></div>
+
+  <div class="page">
+    <header class="time-header">
+      <div id="time" class="time-text"></div>
+      <div id="date" class="date-text"></div>
+      <button type="button" id="imm-open" class="imm-btn" title="全屏沉浸展示翻页时钟">沉浸展示</button>
+    </header>
+
+    <div class="search-area">
+      <div class="search-box">
+        <span id="search-ic" class="search-ic"></span>
+        <button id="engine-btn" title="切换搜索引擎">
+          <span id="engine-badge" class="badge"></span>
+          <span id="engine-name"></span>
+          <span id="engine-caret"></span>
+        </button>
+        <input id="q" placeholder="搜索，或输入网址直接访问" autocomplete="off" />
+        <button id="go" title="搜索"></button>
+        <ul id="sugs" class="sugs hidden"></ul>
+        <div id="engine-menu" class="menu hidden"></div>
+      </div>
+    </div>
+
+    <!-- 页面容器：每页一个 .page-view，滚轮翻页切换 -->
+    <div id="page-views" class="page-views">
+      <!-- 第一页：原有卡片区 -->
+      <section class="page-view" data-page="0">
+        <div class="cards-wrap">
+        <main class="cards">
+      <section class="card cc-card">
+        <div class="cc-avatar-wrap">
+          <div class="cc-avatar" id="cc-avatar" title="用户">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4 0-8 2-8 5v3h16v-3c0-3-4-5-8-5z"/></svg>
+          </div>
+          <div id="cc-username" class="cc-username"></div>
+        </div>
+        <div class="cc-row">
+          <span class="cc-label">外观</span>
+          <div id="dark-seg" class="seg">
+            <button type="button" data-v="auto">自动</button>
+            <button type="button" data-v="light">浅色</button>
+            <button type="button" data-v="dark">深色</button>
+          </div>
+        </div>
+        <div class="cc-row">
+          <span class="cc-label">模糊度</span>
+          <input id="blur-all" type="range" min="0" max="40" step="1" value="14" />
+          <span class="blur-val" id="blur-all-val">14</span>
+        </div>
+        <div class="cc-label wall-label">壁纸</div>
+        <div id="swatches" class="swatches"></div>
+        <div class="cc-actions">
+          <button id="btn-random" class="ghost wall-btn" type="button">壁纸切换</button>
+          <button id="bm-entry" class="ghost wall-btn" type="button">所有书签</button>
+          <button id="sync-btn" class="ghost wall-btn" type="button">云同步</button>
+        </div>
+        <div id="sync-status" class="sync-status"></div>
+      </section>
+
+      <section class="card cal-card">
+        <div class="cal-head">
+          <div>
+            <div class="card-title">日历</div>
+            <div id="cal-month" class="cal-sub"></div>
+            <button id="cal-today" class="cal-today-btn hidden" type="button">回到今天</button>
+          </div>
+          <div class="cal-nav-wrap">
+            <button id="cal-prev" class="cal-nav" type="button" title="上个月">‹</button>
+            <div class="cal-nav-mid">
+              <div id="cal-big" class="cal-big"></div>
+              <div id="cal-big-label" class="cal-sub"></div>
+            </div>
+            <button id="cal-next" class="cal-nav" type="button" title="下个月">›</button>
+          </div>
+        </div>
+        <div class="cal-week">
+          <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+        </div>
+        <div id="cal-days" class="cal-days"></div>
+      </section>
+
+      <section class="card sites-card">
+        <h3 class="card-title">常用</h3>
+        <div id="topsites" class="ts-list"></div>
+      </section>
+
+      <section class="card notes-card">
+        <div class="notes-body">
+          <div class="nb-item nb-weather">
+            <div class="nb-label">天气</div>
+            <div class="nb-weather-body" id="nb-weather-body"></div>
+          </div>
+          <div class="nb-item nb-offwork">
+            <div class="nb-label">下班时间</div>
+            <div class="nb-offwork-body">
+              <div id="nb-offwork-time" class="nb-big">--:--:--</div>
+              <div id="nb-offwork-sub" class="nb-sub">距离 18:00</div>
+            </div>
+          </div>
+          <div class="nb-item nb-links" id="nb-movie">
+            <div class="nb-label">免费影视</div>
+            <div id="nb-movie-body" class="nb-game-body"></div>
+          </div>
+          <div class="nb-item nb-links" id="nb-game">
+            <div class="nb-label">免费游戏</div>
+            <div id="nb-game-body" class="nb-game-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card apps-card">
+        <div id="grid" class="grid"></div>
+      </section>
+
+    </main>
+    </div>
+      </section><!-- /page-view 0 -->
+
+      <!-- 其余页面由 JS 动态生成（空白页） -->
+    </div><!-- /page-views -->
+
+    <!-- 左侧竖排页面指示器：当前页高亮，底部 + 新增空白页 -->
+    <nav id="pager" class="pager" aria-label="页面切换"></nav>
+  </div>
+
+  <div id="dock" class="dock"></div>
+
+  <div id="ctx" class="ctx hidden"></div>
+
+  <dialog id="dlg">
+    <form id="dlg-form">
+      <h2 id="dlg-title">编辑图标</h2>
+      <div class="field">
+        <label for="f-url">网址</label>
+        <input id="f-url" required placeholder="bilibili.com 或 https://…" />
+      </div>
+      <div class="field">
+        <label for="f-name">名称</label>
+        <input id="f-name" required maxlength="16" placeholder="例如：哔哩哔哩" />
+      </div>
+      <div class="dlg-icon-row">
+        <div id="icon-preview" class="dlg-icon"></div>
+        <div class="dlg-icon-btns">
+          <button type="button" id="icon-auto" class="ghost">自动获取</button>
+          <div id="icon-colors" class="dlg-colors" title="图标背景颜色（再点一次取消）"></div>
+        </div>
+      </div>
+      <div class="btn-row end">
+        <button type="button" id="dlg-cancel" class="ghost">取消</button>
+        <button type="submit" id="dlg-save" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 所有书签：右侧滑出抽屉（左：标签组树；右：标签，右键编辑/删除并同步浏览器） -->
+  <div id="bm-mask" class="bm-mask hidden"></div>
+  <aside id="bm-drawer" class="bm-drawer" aria-label="所有书签">
+    <header class="bm-head">
+      <h2>所有书签</h2>
+      <button type="button" id="bm-backup" class="primary bm-backup" title="备份书签到仓库 tabs/ 目录" disabled>备份书签</button>
+      <div class="bm-head-actions">
+        <input id="bm-search" type="text" placeholder="搜索书签…" autocomplete="off" />
+        <button type="button" id="bm-close" class="ghost" title="关闭">✕</button>
+      </div>
+    </header>
+    <div class="bm-body">
+      <nav id="bm-folders" class="bm-folders" aria-label="标签组"></nav>
+      <div id="bm-list" class="bm-list" aria-label="标签"></div>
+    </div>
+    <footer class="bm-foot">
+      <div id="bm-count" class="bm-count"></div>
+      <span class="bm-hint">右键标签可编辑/删除（与浏览器书签同步）；单击标签添加到首页·应用</span>
+    </footer>
+  </aside>
+
+  <dialog id="work-dlg">
+    <form id="work-form">
+      <h2>修改上下班时间</h2>
+      <div class="field">
+        <label for="work-start">上班时间</label>
+        <input id="work-start" type="time" required value="09:00" />
+      </div>
+      <div class="field">
+        <label for="work-end">下班时间</label>
+        <input id="work-end" type="time" required value="18:00" />
+      </div>
+      <div class="btn-row end">
+        <button type="button" id="work-cancel" class="ghost">取消</button>
+        <button type="submit" id="work-save" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="auth-dlg">
+    <div class="auth-avatar">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4 0-8 2-8 5v3h16v-3c0-3-4-5-8-5z"/></svg>
+    </div>
+    <div class="auth-tabs">
+      <button type="button" id="tab-login" class="auth-tab sel">登录</button>
+      <button type="button" id="tab-register" class="auth-tab">注册</button>
+    </div>
+    <form id="auth-form">
+      <div class="field">
+        <label for="auth-user">用户名</label>
+        <input id="auth-user" required maxlength="24" placeholder="用户名" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="auth-pass">密码</label>
+        <input id="auth-pass" type="password" required placeholder="密码" autocomplete="current-password" />
+      </div>
+      <div id="auth-error" class="auth-error"></div>
+      <div class="btn-row">
+        <button type="submit" id="auth-submit" class="primary">登录</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="fb-dlg">
+    <form id="fb-form">
+      <h2 id="fb-title">意见反馈</h2>
+      <div class="fb-meta">
+        <span>用户：<b id="fb-user">未登录</b></span>
+      </div>
+      <div class="fb-tools" id="fb-tools">
+        <button type="button" data-cmd="bold" title="加粗"><b>B</b></button>
+        <button type="button" data-cmd="italic" title="斜体"><i>I</i></button>
+        <button type="button" data-cmd="underline" title="下划线"><u>U</u></button>
+        <button type="button" data-cmd="insertUnorderedList" title="无序列表">• 列表</button>
+        <button type="button" data-cmd="insertOrderedList" title="有序列表">1. 列表</button>
+        <button type="button" data-cmd="removeFormat" title="清除格式">清除格式</button>
+      </div>
+      <div id="fb-editor" class="fb-editor" contenteditable="true" data-placeholder="写下你的想法…"></div>
+      <div id="fb-error" class="auth-error"></div>
+      <div class="btn-row end">
+        <button type="button" id="fb-cancel" class="ghost">取消</button>
+        <button type="submit" id="fb-submit" class="primary">提交</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 沉浸展示层：翻页时钟全屏居中（#time 整块移入，复用同一 DOM/定时器） -->
+  <div id="imm" class="imm hidden">
+    <button type="button" id="imm-close" class="imm-close" title="退出沉浸展示 (Esc)">✕</button>
+    <div id="imm-clock" class="imm-clock"></div>
+  </div>
+
+  <div id="toast"></div>
+  <script src="newtab-nb18.js?v=m46"></script>
+</body>
+</html>

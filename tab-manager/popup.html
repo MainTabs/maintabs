@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>QTab标签页</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <input id="search" type="text" placeholder="搜索标题或网址…" />
+  </header>
+
+  <div class="actions">
+    <button id="dedupe" title="同一个网址只保留最早打开的标签页">去重</button>
+    <button id="sort" title="每个窗口内按网址排序">排序</button>
+    <button id="close-others" title="关闭除当前页和固定标签页以外的所有标签">关闭其他</button>
+  </div>
+
+  <main id="list" class="list"></main>
+
+  <footer class="footer">
+    <span id="stats"></span>
+    <span>点击行切换 · ✕ 关闭</span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

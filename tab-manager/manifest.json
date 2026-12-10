@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "QTab标签页",
+  "version": "1.1.0",
+  "description": "多引擎搜索、常用网址导航、壁纸、时钟，外加标签页管理弹窗",
+  "permissions": [
+    "tabs",
+    "favicon",
+    "unlimitedStorage",
+    "topSites",
+    "bookmarks",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.baidu.com/*",
+    "https://api.bing.com/*",
+    "https://cn.bing.com/*",
+    "https://www.bing.com/*",
+    "https://suggestqueries.google.com/*",
+    "https://base.itab.link/*",
+    "https://files.itab.link/*",
+    "https://api.cnb.cool/*",
+    "https://cnb.cool/*",
+    "https://api.open-meteo.com/*",
+    "https://picsum.photos/*",
+    "https://fastly.picsum.photos/*",
+    "https://*.wttr.in/*",
+    "https://wttr.in/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "QTab标签页"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
