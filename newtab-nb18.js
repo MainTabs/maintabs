@@ -284,6 +284,13 @@ const GROUP_LAYOUTS = [
   { value: '4x2', label: '4×2', cols: 4, rows: 2, max: 8 },
 ];
 
+// 空白页自由标签的跨格尺寸（与组布局同名：1x1/2x1/1x2/2x2/4x2）。
+// 1x1 保持「图标 + 名称」形态；其余为整块色块（背景铺满、名称居中大字、整块可点击跳转）。
+const PAGE_TILE_SIZES = GROUP_LAYOUTS.map((x) => x.value);
+function normPageTileSize(size) {
+  return PAGE_TILE_SIZES.includes(size) ? size : '1x1';
+}
+
 // 兼容早期 s/m/w 数据，并统一未知布局为默认小格。
 function normGroupLayout(layout) {
   if (layout === 's') return '1x1';
@@ -360,14 +367,14 @@ function fillBlankGrid(box, pageIdx) {
       const shown = members.slice(0, layoutCfg.max);
       shown.forEach((m) => {
         const mi = el('div', 'group-mini-ic');
-        mi.appendChild(letterSpan(m.name));
+        mi.appendChild(letterSpan(m.name, m.iconText));
         mi.style.background = m.iconColor || letterColor(m.name);
         if (m.icon || m.iconUrl) {
           const img = el('img');
           img.src = m.icon || m.iconUrl;
           img.onerror = () => { mi.classList.remove('has-icon'); img.remove(); };
           mi.appendChild(bindIconLoaded(mi, img));
-        } else {
+        } else if (!(m.iconText || '').trim()) {
           mi.appendChild(bindIconLoaded(mi, faviconImg(m.url, 64)));
         }
         // 组格内的每个图标都是独立成员：非最小布局直接打开，所有布局都支持成员右键菜单。
@@ -433,12 +440,21 @@ function fillBlankGrid(box, pageIdx) {
       return;
     }
 
-    const tile = el('div', 'tile sz-1x1');
+    const size = normPageTileSize(s.size);
+    const tile = el('div', `tile sz-${size}`);
     tile.draggable = true;
     tile.dataset.title = s.name;
     tile.dataset.i = i;
-    tile.appendChild(buildIcon(s));
-    tile.appendChild(el('div', 'name', s.name));
+    // 1x1 保持「图标 + 名称」；跨格尺寸渲染为整块色块（背景铺满、名称居中大字）。
+    if (size === '1x1') {
+      tile.appendChild(buildIcon(s));
+      tile.appendChild(el('div', 'name', s.name));
+    } else {
+      const face = el('div', 'tile-face');
+      face.style.background = s.iconColor || letterColor(s.name);
+      face.appendChild(el('div', 'face-name', s.name));
+      tile.appendChild(face);
+    }
     tile.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey) openNewTab(s.url);
       else openUrl(s.url);
@@ -616,6 +632,7 @@ async function handleBlankExternalDrop(e, box, pageIdx) {
     if (src.icon) entry.icon = src.icon;
     if (src.iconUrl) entry.iconUrl = src.iconUrl;
     if (src.iconColor) entry.iconColor = src.iconColor;
+    if (src.iconText) entry.iconText = src.iconText;
     page.shortcuts.push(entry);
     return true;
   };
@@ -1706,7 +1723,7 @@ function renderNbHoverPop(kind) {
   if (d.publisher) peopleBits.push(`发行：${escHtml(d.publisher)}`);
   nbHoverPop.innerHTML = `
     <div class="nbhp-head">
-      <img class="nbhp-cover" src="${escHtml(d.cover || '')}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'"/>
+      <img class="nbhp-cover" src="${escHtml(d.cover || '')}" alt="" referrerpolicy="no-referrer"/>
       <div class="nbhp-main">
         <div class="nbhp-zh">${escHtml(d.nameZh || d.nameEn || '')}</div>
         ${d.nameZh && d.nameEn ? `<div class="nbhp-en">${escHtml(d.nameEn)}</div>` : ''}
@@ -1718,6 +1735,9 @@ function renderNbHoverPop(kind) {
     ${peopleBits.length ? `<div class="nbhp-people">${peopleBits.map((t) => `<div>${t}</div>`).join('')}</div>` : ''}
     ${d.description ? `<div class="nbhp-desc">${escHtml(String(d.description).slice(0, 110))}${String(d.description).length > 110 ? '…' : ''}</div>` : ''}
   `;
+  // MV3 CSP 禁止内联事件属性，封面失败隐藏必须由外部脚本绑定。
+  const cover = nbHoverPop.querySelector('.nbhp-cover');
+  if (cover) cover.addEventListener('error', () => { cover.style.display = 'none'; }, { once: true });
   return true;
 }
 
@@ -2279,8 +2299,8 @@ function letterColor(text) {
 // - 所有源都失败才移除图片，露出首字母色块。
 // svg 矢量图无固定分辨率，视为最高级，之后不会被位图替换。
 // 每源 6s 超时：网络不通时请求可能一直挂起（onerror 不触发）。
-// size 语义 = 槽位实际显示像素（dock 46 / 常用 40 / 弹窗 60 / 网格 72…）。
-function faviconImg(url, size = 72) {
+// size 语义 = 槽位实际显示像素（dock 57 / 常用 57 / 弹窗 60 / 网格 57…）。
+function faviconImg(url, size = 57) {
   const img = el('img');
   const tries = [];
   // Chrome 内置缓存：请求 2 倍槽位（高分屏预留），命中即高清且零网络请求
@@ -2348,8 +2368,22 @@ function faviconImg(url, size = 72) {
 
 // 首字母降级层：包成 span，图片成功加载后由 .has-icon 隐藏，避免透明 PNG logo 透出字母。
 // 图片加载失败被移除时，容器自动失去 .has-icon，首字母重新露出。
-function letterSpan(text) {
-  return el('span', 'letter', (text || '?').charAt(0).toUpperCase());
+// 图标首字母：iconText（用户自定义显示文字）优先，否则取名称首字符
+function letterSpan(text, iconText) {
+  const t = (iconText || '').trim();
+  return el('span', 'letter', t ? t : (text || '?').charAt(0).toUpperCase());
+}
+
+// 文字图标字号自适应：缩放 class 加在 .letter 子元素上（em 相对 .icon 自身基准字号，
+// 而非父级文字字号），57px 图标（22px 基准）下 2字≈15px/3字≈13px/4字≈11px。
+// 1 字不缩；组内 mini 格基准小（10px），同比例缩小仍协调。
+function applyTextIconFit(box, text) {
+  const n = [...(text || '').trim()].length;
+  const letter = box.querySelector(':scope > .letter');
+  if (!letter) return;
+  letter.classList.toggle('fit-2', n === 2);
+  letter.classList.toggle('fit-3', n === 3);
+  letter.classList.toggle('fit-4', n >= 4);
 }
 // 给图片绑定加载成功标记：加载到真实内容才隐藏首字母（naturalWidth>0 防止空图误判）
 function bindIconLoaded(box, img) {
@@ -2361,22 +2395,28 @@ function bindIconLoaded(box, img) {
 
 // 图标层：优先自定义上传图片 → 记录的图标地址(iconUrl) → 自动获取链（首字母仅在无图/图失败时显示）
 // shortcut.iconColor：用户在编辑弹窗选的背景色（8 色预设之一），为空时按名称哈希取预设色
+// shortcut.iconText：用户自定义图标文字（≤2 字）。设置后图标固定显示「文字+背景色」，不加载网站图标；
+// 图片加载失败时仍降级露出该文字。iconText 与 iconUrl/icon 互斥：iconText 优先。
 function buildIcon(shortcut) {
   const icon = el('div', 'icon');
-  icon.appendChild(letterSpan(shortcut.name));
+  icon.appendChild(letterSpan(shortcut.name, shortcut.iconText));
   icon.style.background = shortcut.iconColor || letterColor(shortcut.name);
+  const textIcon = (shortcut.iconText || '').trim();
+  applyTextIconFit(icon, textIcon); // 文字图标字数自适应缩小
   if (shortcut.icon) {
     const img = el('img');
     img.src = shortcut.icon;
     img.onerror = () => { icon.classList.remove('has-icon'); img.remove(); };
     icon.appendChild(bindIconLoaded(icon, img));
+  } else if (textIcon) {
+    // 文字图标：跳过图片加载，图标恒为「文字 + 背景色」
   } else if (shortcut.iconUrl) {
     const img = el('img');
     img.src = shortcut.iconUrl;
     img.onerror = () => { icon.classList.remove('has-icon'); img.remove(); }; // 记录地址失效：露字母
     icon.appendChild(bindIconLoaded(icon, img));
   } else {
-    icon.appendChild(bindIconLoaded(icon, faviconImg(shortcut.url, 72)));
+    icon.appendChild(bindIconLoaded(icon, faviconImg(shortcut.url, 57)));
   }
   return icon;
 }
@@ -2441,11 +2481,17 @@ function renderGrid() {
     grid.appendChild(tile);
   });
 
-  const add = el('div', 'tile add');
-  add.dataset.title = '添加网址';
-  add.append(el('div', 'icon', '+'));
-  add.addEventListener('click', () => openDialog(null));
-  grid.appendChild(add);
+  // 首页最多 12 个标签：可见标签（fixed 固定 + 未进 Dock 的自建标签）满 12 个时隐藏「添加」按钮
+  const APPS_MAX = 12;
+  const visibleCount =
+    fixedApps.length + state.shortcuts.filter((s) => !state.dock.includes(s.id)).length;
+  if (visibleCount < APPS_MAX) {
+    const add = el('div', 'tile add');
+    add.dataset.title = '添加网址';
+    add.append(el('div', 'icon', '+'));
+    add.addEventListener('click', () => openDialog(null));
+    grid.appendChild(add);
+  }
 }
 
 /* ---------- Dock ---------- */
@@ -2466,18 +2512,18 @@ function renderDock() {
     item.dataset.p = p;
     item.dataset.title = s.name; // 自定义 tooltip：悬停在标签上方显示
     const icon = el('div', 'dock-icon');
-    icon.appendChild(letterSpan(s.name));
+    icon.appendChild(letterSpan(s.name, s.iconText));
     icon.style.background = s.iconColor || letterColor(s.name);
+    applyTextIconFit(icon, s.iconText); // 文字图标字数自适应缩小
     if (s.icon) {
       const img = el('img');
       img.src = s.icon;
       img.onerror = () => { icon.classList.remove('has-icon'); img.remove(); };
       icon.appendChild(bindIconLoaded(icon, img));
-    } else {
-      icon.appendChild(bindIconLoaded(icon, faviconImg(s.url, 46)));
+    } else if (!(s.iconText || '').trim()) {
+      icon.appendChild(bindIconLoaded(icon, faviconImg(s.url, 57)));
     }
     item.appendChild(icon);
-
     item.addEventListener('click', () => openUrl(s.url));
     item.addEventListener('auxclick', (e) => {
       if (e.button === 1) { e.preventDefault(); openNewTab(s.url); }
@@ -2564,20 +2610,22 @@ async function renderTopSites() {
     cell.title = site.url;
 
     const icon = el('div', 'ts-icon');
-    icon.appendChild(letterSpan(site.title));
+    icon.appendChild(letterSpan(site.title, site.iconText));
     icon.style.background = site.iconColor || letterColor(site.title);
+    applyTextIconFit(icon, site.iconText); // 文字图标字数自适应缩小
     // 右键「编辑图标」写入自定义图标后，优先显示它（含失败降级）
+    const tsText = (site.iconText || '').trim();
     if (site.icon || site.iconUrl) {
       const img = el('img');
       img.src = site.icon || site.iconUrl;
       img.onerror = () => {
         icon.classList.remove('has-icon');
         img.remove();
-        icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 64)));
+        if (!tsText) icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 57)));
       };
       icon.appendChild(bindIconLoaded(icon, img));
-    } else {
-      icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 64)));
+    } else if (!tsText) {
+      icon.appendChild(bindIconLoaded(icon, faviconImg(site.url, 57)));
     }
     cell.appendChild(icon);
 
@@ -2620,6 +2668,36 @@ function closeContextMenu() {
 
 function openContextMenu(e, idx, zone = 'app', pageIdx = null) {
   closeContextMenu();
+
+  // 空白页自由标签：尺寸切换（1x1 图标 / 其余跨格色块），与组布局菜单同款控件。
+  if (zone === 'page') {
+    const page = state.pages[pageIdx];
+    const s = page?.shortcuts?.[idx];
+    if (s && !s.isGroup) {
+      const current = normPageTileSize(s.size);
+      ctx.appendChild(el('div', 'ctx-layout-head', '尺寸'));
+      const sizeGrid = el('div', 'ctx-layout-grid');
+      PAGE_TILE_SIZES.forEach((value) => {
+        const label = value.replace('x', '×');
+        const item = el('div', `ctx-layout-btn${current === value ? ' sel' : ''}`, label);
+        item.setAttribute('role', 'button');
+        item.setAttribute('tabindex', '0');
+        item.addEventListener('click', () => {
+          closeContextMenu();
+          if (current === value) return;
+          s.size = value;
+          save();
+          renderBlankGrid(pageIdx);
+        });
+        item.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); item.click(); }
+        });
+        sizeGrid.appendChild(item);
+      });
+      ctx.appendChild(sizeGrid);
+      ctx.appendChild(el('div', 'ctx-sep'));
+    }
+  }
 
   const editItem = el('div', 'ctx-item', '编辑图标');
   editItem.addEventListener('click', () => {
@@ -2684,11 +2762,23 @@ let editTopKey = null; // 编辑常用项时原网址的归一化值，用于定
 let editPageIdx = null; // 编辑空白页标签时所在页索引
 let draft = null; // 弹窗中的临时图标数据
 
+// draft.iconMode：'image'（默认，显示网站/上传图标）| 'text'（文字图标，显示「文字+背景色」）。
+// text 档下若 iconText 为空则退化显示名称首字母（仍为文字形态）；image 档下 iconText 仅作备份字段保留。
 function renderDraftIcon() {
+  const textMode = draft.iconMode === 'text' && (draft.iconText || '').trim();
   dlgIcon.textContent = '';
-  dlgIcon.appendChild(letterSpan(draft.name));
+  // 切档/改字重渲染时清掉上一轮图片加载留下的 has-icon：
+  // 该类会经 CSS（.dlg-icon.has-icon .letter{display:none}）隐藏文字层，残留会导致文字图标档预览空白
+  dlgIcon.classList.remove('has-icon');
+  // 预览语义：text 模式显示 iconText（空则首字母兜底）；image 模式显示首字母（被图片覆盖）
+  dlgIcon.appendChild(letterSpan(draft.name, textMode ? draft.iconText : ''));
   dlgIcon.style.background = draft.iconColor || letterColor(draft.name);
+  applyTextIconFit(dlgIcon, textMode ? draft.iconText : '');
+  dlgIcon.classList.toggle('text-mode', draft.iconMode === 'text');
   paintIconColors();
+  if (draft.iconMode === 'text') {
+    return; // 文字图标：预览恒为「文字 + 背景色」，不加载任何图片
+  }
   if (draft.icon) {
     const img = el('img');
     img.src = draft.icon;
@@ -2705,6 +2795,14 @@ function renderDraftIcon() {
   }
 }
 
+// 图标展示模式分段控件：image=显示图标，text=显示文字图标；联动文字输入框显隐与预览
+function syncIconModeUI() {
+  const seg = $('#icon-mode-seg');
+  if (!seg) return;
+  seg.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === (draft.iconMode || 'image')));
+  $('#f-icon-text-field').hidden = draft.iconMode !== 'text';
+}
+
 function openDialog(idx, scope = 'app', pageIdx = null) {
   editIdx = idx;
   editScope = scope;
@@ -2713,10 +2811,14 @@ function openDialog(idx, scope = 'app', pageIdx = null) {
   const list = scope === 'page' ? ((state.pages[pageIdx] || {}).shortcuts || []) : state.shortcuts;
   const s = idx == null ? { name: '', url: '' } : list[idx];
   draft = { ...(s || { name: '', url: '' }) };
+  // 图标展示模式：iconText 已存在或历史数据显式存了 text 模式 → 文字图标；否则默认 image
+  draft.iconMode = draft.iconMode || (draft.iconText ? 'text' : 'image');
   if (!draft.icon && !draft.iconUrl) draft.iconUrl = autoIconUrl(draft.url || '');
   $('#dlg-title').textContent = idx == null ? '添加网址' : '编辑图标';
   $('#f-name').value = draft.name || '';
+  $('#f-icon-text').value = draft.iconText || '';
   $('#f-url').value = draft.url || '';
+  syncIconModeUI();
   renderDraftIcon();
   dlg.showModal();
   $('#f-url').focus(); // 网址在第一位
@@ -2731,10 +2833,13 @@ function openTopDialog(idx) {
   editTopKey = normUrl(site.url);
   const pin = (state.topPins || []).find((s) => normUrl(s.url) === editTopKey);
   draft = { ...(pin || { name: site.title || domOf(site.url) || '', url: site.url }) };
+  draft.iconMode = draft.iconMode || (draft.iconText ? 'text' : 'image');
   if (!draft.icon && !draft.iconUrl) draft.iconUrl = autoIconUrl(site.url);
   $('#dlg-title').textContent = '编辑图标';
   $('#f-name').value = draft.name || '';
+  $('#f-icon-text').value = draft.iconText || '';
   $('#f-url').value = draft.url || '';
+  syncIconModeUI();
   renderDraftIcon();
   dlg.showModal();
   $('#f-url').focus();
@@ -2848,6 +2953,21 @@ $('#f-name').addEventListener('input', () => {
   if (!draft.icon) renderDraftIcon(); // 名称变化时同步首字母和颜色
 });
 
+// 图标文字变化：实时刷新预览（有字=文字图标；清空=首字母兜底，仍是文字形态）
+$('#f-icon-text').addEventListener('input', () => {
+  draft.iconText = $('#f-icon-text').value.trim();
+  renderDraftIcon();
+});
+
+// 图标展示模式切换：image=网站/上传图标；text=文字图标（显示文字输入框，预览为文字+背景色）
+$('#icon-mode-seg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  draft.iconMode = btn.dataset.v;
+  syncIconModeUI();
+  renderDraftIcon();
+});
+
 // 网址变化时实时刷新图标预览（无自定义图标时）
 let urlPreviewTimer = null;
 $('#f-url').addEventListener('input', () => {
@@ -2873,6 +2993,10 @@ $('#dlg-form').addEventListener('submit', async (e) => {
   if (draft.icon) entry.icon = draft.icon; // 上传的自定义图标（dataURL，历史数据兼容）
   else entry.iconUrl = draft.iconUrl || autoIconUrl(url); // 优先探测到的图标地址
   if (draft.iconColor) entry.iconColor = draft.iconColor; // 图标背景色（8 色预设）
+  // 图标展示模式：text=文字图标；image 或 text-但文字为空=显示网站图标（iconText 不写入）
+  // 旧 iconText 的清除在各编辑分支合并旧值后统一处理（见下方 delete）
+  const iconText = ($('#f-icon-text').value || '').trim();
+  if (draft.iconMode === 'text' && iconText) entry.iconText = iconText;
 
   // 编辑已有条目时保留原 id：Dock/常用/页面按 id 关联条目，
   // 换新 id 会让 Dock 里存着的旧 id 落空，条目「编辑完就从 Dock 消失」。
@@ -2888,6 +3012,7 @@ $('#dlg-form').addEventListener('submit', async (e) => {
     if (entry.icon) pin.icon = entry.icon;
     else pin.iconUrl = entry.iconUrl;
     if (entry.iconColor) pin.iconColor = entry.iconColor;
+    if (entry.iconText) pin.iconText = entry.iconText; // 文字图标；切回 image 时自然不携带
     const i = state.topPins.findIndex((s) => normUrl(s.url) === editTopKey);
     if (i >= 0) state.topPins[i] = pin;
     else state.topPins.unshift(pin);
@@ -2906,7 +3031,11 @@ $('#dlg-form').addEventListener('submit', async (e) => {
     if (!page) { dlg.close(); return; }
     if (!Array.isArray(page.shortcuts)) page.shortcuts = [];
     if (editIdx == null) page.shortcuts.push(entry);
-    else page.shortcuts[editIdx] = { ...page.shortcuts[editIdx], ...entry };
+    else {
+      page.shortcuts[editIdx] = { ...page.shortcuts[editIdx], ...entry };
+      // 切回图标模式或文字为空：显式删除旧 iconText（展开合并不会覆盖掉缺失的 key）
+      if (draft.iconMode !== 'text' || !iconText) delete page.shortcuts[editIdx].iconText;
+    }
     await save();
     renderBlankGrid(editPageIdx);
     dlg.close();
@@ -2923,9 +3052,11 @@ $('#dlg-form').addEventListener('submit', async (e) => {
       if (node) { node.title = entry.name; node.url = entry.url; }
       // 仓库里同址书签的名称同步更新（按 url 定位）
       (state.bookmarks || []).forEach((b) => {
-        if (b.url === draft.url || b.url === entry.url) { b.name = entry.name; b.url = entry.url; }
-      });
-      await save();
+        if (b.url === draft.url || b.url === entry.url) {
+          b.name = entry.name; b.url = entry.url;
+          if (entry.iconText) b.iconText = entry.iconText; else delete b.iconText;
+        }
+      });      await save();
       refreshBm();
       if (state.currentUser?.username) syncUserFile();
       toast('已保存（浏览器已同步）');
@@ -2945,6 +3076,7 @@ $('#dlg-form').addEventListener('submit', async (e) => {
       if (entry.icon) b.icon = entry.icon;
       else b.iconUrl = entry.iconUrl || autoIconUrl(entry.url);
       if (entry.iconColor) b.iconColor = entry.iconColor;
+      if (entry.iconText) b.iconText = entry.iconText; else delete b.iconText;
       await save();
       refreshBm();
       if (state.currentUser?.username) syncUserFile();
@@ -2955,7 +3087,11 @@ $('#dlg-form').addEventListener('submit', async (e) => {
   }
 
   if (editIdx == null) state.shortcuts.push(entry);
-  else state.shortcuts[editIdx] = { ...state.shortcuts[editIdx], ...entry };
+  else {
+    state.shortcuts[editIdx] = { ...state.shortcuts[editIdx], ...entry };
+    // 切回图标模式或文字为空：显式删除旧 iconText（展开合并不会覆盖掉缺失的 key）
+    if (draft.iconMode !== 'text' || !iconText) delete state.shortcuts[editIdx].iconText;
+  }
   await save();
   renderGrid();
   renderDock();
@@ -3083,7 +3219,10 @@ function moveToTop(shortcut) {
   state.hiddenTop = state.hiddenTop.filter((u) => u !== key);
   const title = (shortcut.name || domOf(shortcut.url) || '网站').slice(0, 24);
   state.topPins = state.topPins.filter((s) => normUrl(s.url) !== key);
-  state.topPins.unshift({ title, url: shortcut.url });
+  const pin = { title, url: shortcut.url };
+  if (shortcut.iconColor) pin.iconColor = shortcut.iconColor;
+  if (shortcut.iconText) pin.iconText = shortcut.iconText;
+  state.topPins.unshift(pin);
 }
 
 // 从常用项创建/复用一个应用条目（拖去应用或 Dock 时的落点数据）
@@ -3091,6 +3230,8 @@ function shortcutFromTop(src) {
   let entry = state.shortcuts.find((s) => normUrl(s.url) === normUrl(src.url));
   if (!entry) {
     entry = { id: newId(), name: (src.title || domOf(src.url) || '网站').slice(0, 16), url: src.url, size: '1x1' };
+    if (src.iconColor) entry.iconColor = src.iconColor;
+    if (src.iconText) entry.iconText = src.iconText;
     state.shortcuts.push(entry);
   }
   return entry;
@@ -4036,11 +4177,13 @@ const USER_FILE = {
         title: s.title || '',
         url: s.url,
         iconUrl: s.iconUrl || s.icon || autoIconUrl(s.url),
+        ...(s.iconText ? { iconText: s.iconText } : {}),
       })),
       shortcuts: (state.shortcuts || []).map((s) => ({
         title: s.name || s.title || '',
         url: s.url,
         iconUrl: s.iconUrl || s.icon || autoIconUrl(s.url),
+        ...(s.iconText ? { iconText: s.iconText } : {}),
       })),
       dock: (state.dock || []).map((id) => {
         const s = (state.shortcuts || []).find((x) => x.id === id);
@@ -4048,6 +4191,7 @@ const USER_FILE = {
           title: s.name || s.title || '',
           url: s.url,
           iconUrl: s.iconUrl || s.icon || autoIconUrl(s.url),
+          ...(s.iconText ? { iconText: s.iconText } : {}),
         } : null;
       }).filter(Boolean),
       engine: state.engine || 'baidu',
@@ -4062,6 +4206,7 @@ const USER_FILE = {
         name: b.name || '',
         url: b.url,
         iconUrl: b.iconUrl || autoIconUrl(b.url),
+        ...(b.iconText ? { iconText: b.iconText } : {}),
         addedAt: b.addedAt || '',
       })),
       // 多页：空白页及其自有标签（同样统一 title/url/iconUrl）
@@ -4077,6 +4222,8 @@ const USER_FILE = {
                   url: s.url,
                   iconUrl: s.iconUrl || s.icon || autoIconUrl(s.url),
                   ...(s.folded ? { folded: s.folded } : {}),
+                  ...(s.size && s.size !== '1x1' ? { size: normPageTileSize(s.size) } : {}),
+                  ...(s.iconText ? { iconText: s.iconText } : {}),
                 }),
           }
         : { type: p.type }),
@@ -4093,6 +4240,7 @@ const USER_FILE = {
         url: s.url,
         size: SIZES.includes(s.size) ? s.size : '1x1',
         iconUrl: s.iconUrl || autoIconUrl(s.url), // 恢复图标地址
+        ...(s.iconText ? { iconText: s.iconText } : {}),
       }));
     }
     if (Array.isArray(snap.dock) && snap.dock.length) {
@@ -4122,6 +4270,7 @@ const USER_FILE = {
           name: b.name || '',
           url: b.url,
           iconUrl: b.iconUrl || autoIconUrl(b.url),
+          ...(b.iconText ? { iconText: b.iconText } : {}),
           addedAt: b.addedAt || '',
         });
       });
@@ -4143,6 +4292,8 @@ const USER_FILE = {
                     url: s.url,
                     iconUrl: s.iconUrl || autoIconUrl(s.url),
                     ...(s.folded ? { folded: s.folded } : {}),
+                    ...(s.size && s.size !== '1x1' ? { size: normPageTileSize(s.size) } : {}),
+                    ...(s.iconText ? { iconText: s.iconText } : {}),
                   }),
             }
           : { type: 'home' }
@@ -4946,9 +5097,12 @@ function openBmEditDialog(item) {
   editScope = 'bm';
   editBmId = item.id;
   draft = { name: item.title || '', url: item.url, iconUrl: autoIconUrl(item.url) };
+  draft.iconMode = draft.iconMode || (draft.iconText ? 'text' : 'image');
   $('#dlg-title').textContent = '编辑书签';
   $('#f-name').value = draft.name;
+  $('#f-icon-text').value = draft.iconText || '';
   $('#f-url').value = draft.url;
+  syncIconModeUI();
   renderDraftIcon();
   dlg.showModal();
   $('#f-url').focus();
@@ -4961,9 +5115,12 @@ function openRepoDialog(item) {
   editScope = 'repo';
   editRepoUrl = item.url;
   draft = { name: item.name || '', url: item.url, iconUrl: item.iconUrl || autoIconUrl(item.url) };
+  draft.iconMode = draft.iconMode || (draft.iconText ? 'text' : 'image');
   $('#dlg-title').textContent = '编辑仓库书签';
   $('#f-name').value = draft.name;
+  $('#f-icon-text').value = draft.iconText || '';
   $('#f-url').value = draft.url;
+  syncIconModeUI();
   renderDraftIcon();
   dlg.showModal();
   $('#f-url').focus();

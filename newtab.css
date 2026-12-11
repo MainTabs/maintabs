@@ -38,7 +38,7 @@
   --fs-md: 15px;   /* 卡片标题/强调正文 */
   --fs-lg: 20px;   /* 中型展示：日历大日期等 */
   --fs-xl: 54px;   /* 主展示：时钟 */
-  --cell: 72px;
+  --cell: 88px;
   --blur: saturate(180%) blur(var(--blur-px, 14px));
   --blur-s: saturate(180%) blur(14px); /* 弹层（菜单/抽屉/弹窗/toast）固定，不跟随统一模糊度 */
   --blur-card: saturate(180%) blur(var(--blur-px, 14px)); /* 卡片专用：更通透的毛玻璃 */
@@ -128,7 +128,7 @@ body.has-image #wall::after {
 }
 .page > .search-area {
   position: fixed;
-  top: 171px; /* 时间区下方原间距（44+109+18 ≈ 171） */
+  top: 177px; /* 时间区下方间距 16px（44+117+16 ≈ 177） */
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
@@ -258,20 +258,65 @@ body.has-image #wall::after {
   justify-content: center; /* 内容块垂直居中 */
 }
 .blank-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* 统一 88px 栅格：标签/组面严格按 1/2/4 列 × 1/2 行占位。
+     dense 密集回填空洞 → 从左到右紧密排列、各行起点一致、无行尾留白。 */
+  grid-template-columns: repeat(auto-fill, var(--cell));
+  grid-auto-rows: var(--cell);
+  grid-auto-flow: row dense;
   justify-content: center;
   align-content: center;
-  gap: 18px;
+  gap: 12px;
   max-width: min(1100px, calc(100vw - 96px));
+  margin-top: 130px;
 }
 .blank-grid .tile {
-  width: var(--cell);
-  height: var(--cell);
-  flex: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
 }
+/* 栅格跨度：数字 = 列×行（1 行 88px / 2 行 188px，含 12px 行间距）。
+   色块与组面共用同一套跨度，保证混排时严格对齐、无缝隙。 */
+.blank-grid .tile.sz-1x1,   .blank-grid .tile.group.layout-1x1 { grid-column: span 1; grid-row: span 1; }
+.blank-grid .tile.sz-2x1,   .blank-grid .tile.group.layout-2x1 { grid-column: span 2; grid-row: span 1; }
+.blank-grid .tile.sz-1x2                                      { grid-column: span 1; grid-row: span 2; }
+.blank-grid .tile.group.layout-1x2                            { grid-column: span 2; grid-row: span 1; }
+.blank-grid .tile.sz-2x2,   .blank-grid .tile.group.layout-2x2 { grid-column: span 2; grid-row: span 2; }
+.blank-grid .tile.sz-4x2,   .blank-grid .tile.group.layout-4x2 { grid-column: span 4; grid-row: span 2; }
+.tile-face {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 24px;
+  color: var(--overlay-fg);
+  overflow: hidden;
+  box-shadow: var(--shadow-mac);
+  transition: transform 0.2s ease;
+}
+.blank-grid .tile:hover .tile-face { transform: scale(1.03); }
+.tile-face .face-name {
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.blank-grid .tile.sz-2x1 .face-name { font-size: 22px; }
+.blank-grid .tile.sz-1x2 .face-name { font-size: 18px; }
+.blank-grid .tile.sz-2x2 .face-name { font-size: 24px; }
+.blank-grid .tile.sz-4x2 .face-name { font-size: 30px; }
 /* 组格尺寸由内部底板决定，不再受普通标签固定 cell 限制。 */
-.blank-grid .tile.group { width: auto; height: auto; }
+/* 组面外框由 grid span 决定；底板填满 span 高度，名称叠在底板下方留白内。 */
+.blank-grid .tile.group { width: 100%; height: 100%; gap: 0; }
+.blank-grid .tile.group .group-surface { width: 100%; height: calc(100% - 20px); }
+.blank-grid .tile.group .name { height: 20px; line-height: 20px; }
 /* 「添加」块纯展示：icon/name 子元素禁用命中，保证拖入时 dragover/drop
    命中 .tile.add 自身并冒泡到 .blank-grid（否则拖到「添加」块上无法落点）。 */
 .blank-grid .tile.add .icon,
@@ -606,7 +651,7 @@ html[data-theme='dark'] .search-box {
   padding: 5px;
   list-style: none;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-search);
   -webkit-backdrop-filter: var(--blur-search);
@@ -630,7 +675,7 @@ html[data-theme='dark'] .search-box {
   min-width: 150px;
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-s);
   -webkit-backdrop-filter: var(--blur-s);
@@ -676,7 +721,7 @@ html[data-theme='dark'] .search-box {
   border: 1px solid var(--card-border);
   backdrop-filter: var(--blur-card);
   -webkit-backdrop-filter: var(--blur-card);
-  border-radius: 26px;
+  border-radius: 24px;
   /* box-shadow: var(--shadow-card); */
   padding: 15px;
 }
@@ -709,7 +754,7 @@ html[data-theme='dark'] .search-box {
 
 /* 控制中心（紧凑尺寸，风格与其他卡片一致） */
 .cc-card {
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
 }
@@ -972,7 +1017,7 @@ html[data-theme='dark'] .search-box {
 .nb-item {
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 10px 12px;
   overflow: hidden;
   color: #fff;
@@ -1180,7 +1225,7 @@ html[data-theme='dark'] .search-box {
   flex: none;
   object-fit: cover;
   object-position: top center;
-  border-radius: 10px;
+  border-radius: 16px;
   background: var(--hover);
 }
 .nbhp-main { flex: 1; min-width: 0; }
@@ -1295,8 +1340,8 @@ html[data-theme='dark'] .search-box {
   position: relative; /* 供空状态提示绝对定位覆盖，不新增网格行 */
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-auto-rows: 76px; /* 固定行高：9 格恒为 3 行，容器高度恒定 3×76 + 2×10 = 248px */
-  gap: 10px;
+  grid-auto-rows: 92px; /* 固定行高：9 格恒为 3 行，容器高度恒定 3×92 + 2×8 = 292px */
+  gap: 8px;
 }
 .ts-cell {
   display: flex;
@@ -1305,7 +1350,7 @@ html[data-theme='dark'] .search-box {
   justify-content: center;
   gap: 5px;
   /* padding: 6px 4px; */
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: pointer;
   min-width: 0;
   overflow: hidden;
@@ -1314,13 +1359,13 @@ html[data-theme='dark'] .search-box {
 .ts-cell.empty { cursor: default; pointer-events: none; }
 .ts-cell.dragging { opacity: 0.4; }
 
-/* 统一标准格位：所有数量档都保持 1×1，整体宽高恒定；图标默认 40px */
+/* 统一标准格位：所有数量档都保持 1×1，整体宽高恒定；图标 57px（与桌面/空白页标签一致） */
 
 .ts-icon {
   position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 57px;
+  height: 57px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   color: #fff;
@@ -1366,7 +1411,7 @@ html[data-theme='dark'] .search-box {
   grid-template-columns: repeat(auto-fit, var(--cell));
   grid-auto-rows: var(--cell);
   justify-content: center;
-  gap: 15px ;
+  gap: 10px ;
 }
 .tile {
   position: relative;
@@ -1374,7 +1419,7 @@ html[data-theme='dark'] .search-box {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   border-radius: 16px;
   cursor: pointer;
   user-select: none;
@@ -1387,7 +1432,7 @@ html[data-theme='dark'] .search-box {
   position: relative;
   display: grid;
   place-items: center;
-  border-radius: 14px; /* 原型 app-icon 圆角 */
+  border-radius: 16px; /* 原型 app-icon 圆角 */
   overflow: hidden;
   color: #fff;
   font-weight: 700;
@@ -1406,10 +1451,19 @@ html[data-theme='dark'] .search-box {
 /* 首字母降级层：图片成功加载后隐藏，避免透明 PNG logo 透出字母 */
 .icon .letter, .dock-icon .letter, .ts-icon .letter, .dlg-icon .letter { line-height: 1; }
 .icon.has-icon .letter, .dock-icon.has-icon .letter, .ts-icon.has-icon .letter, .dlg-icon.has-icon .letter { display: none; }
-.tile.sz-1x1 .icon { width: 44px; height: 44px; font-size: 20px; }
-.tile.sz-1x2 .icon, .tile.sz-2x1 .icon { width: 54px; height: 54px; font-size: 24px; }
-.tile.sz-2x2 .icon { width: 76px; height: 76px; font-size: 34px; }
-.tile.sz-2x4 .icon { width: 96px; height: 96px; font-size: 44px; }
+/* 文字图标（iconText）字数自适应：fit-N 加在 .letter 上，em 相对 .icon 的基准字号。
+   档位互斥（JS 保证只挂一个 fit-N），57px 图标（22px 基准）下：
+   2字≈15px / 3字≈13px / 4字≈11px，多字不溢出且保持可读。 */
+.icon > .letter.fit-2, .dlg-icon > .letter.fit-2,
+.dock-icon > .letter.fit-2, .ts-icon > .letter.fit-2 { font-size: 0.68em; letter-spacing: 0.02em; }
+.icon > .letter.fit-3, .dlg-icon > .letter.fit-3,
+.dock-icon > .letter.fit-3, .ts-icon > .letter.fit-3 { font-size: 0.6em; }
+.icon > .letter.fit-4, .dlg-icon > .letter.fit-4,
+.dock-icon > .letter.fit-4, .ts-icon > .letter.fit-4 { font-size: 0.52em; }
+.tile.sz-1x1 .icon { width: 57px; height: 57px; font-size: 22px; }
+.tile.sz-1x2 .icon, .tile.sz-2x1 .icon { width: 66px; height: 66px; font-size: 26px; }
+.tile.sz-2x2 .icon { width: 88px; height: 88px; font-size: 36px; }
+.tile.sz-2x4 .icon { width: 110px; height: 110px; font-size: 46px; }
 
 .tile .name {
   max-width: 100%;
@@ -1461,7 +1515,7 @@ html[data-theme='dark'] .search-box {
   place-items: center;
   flex: none;
   border: 1px solid var(--group-border);
-  border-radius: 22px;
+  border-radius: 24px;
   background: var(--group-surface);
   backdrop-filter: var(--blur-card);
   -webkit-backdrop-filter: var(--blur-card);
@@ -1514,14 +1568,11 @@ html[data-theme='dark'] .search-box {
   line-height: 1;
 }
 
-/* 1x1：默认小格，2×2 迷你预览，点击打开弹窗。 */
-.tile.group.layout-1x1 { width: 84px; }
-.tile.group.layout-1x1 .group-surface {
-  width: 84px;
-  height: 84px;
-  padding: 10px;
-  border-radius: 20px;
-}
+/* 组面外框/底板尺寸统一由 .blank-grid 的栅格 span 决定（见本文件前部），
+   此处只保留各布局内部迷你图标的排布；外框不再写死 px，避免覆盖栅格规则。 */
+
+/* 1x1：默认小格，2×2 迷你预览，点击打开弹窗。底板高 68px（88-20）。 */
+.tile.group.layout-1x1 .group-surface { padding: 6px; }
 .tile.group.layout-1x1 .group-mini {
   grid-template-columns: repeat(2, 24px);
   grid-template-rows: repeat(2, 24px);
@@ -1529,44 +1580,25 @@ html[data-theme='dark'] .search-box {
 }
 .tile.group.layout-1x1 .group-mini-ic { border-radius: 7px; font-size: 10px; }
 
-/* 2x1：宽条，两个大图标横排。 */
-.tile.group.layout-2x1 { width: 188px; }
-.tile.group.layout-2x1 .group-surface {
-  width: 188px;
-  height: 88px;
-  padding: 13px;
-  border-radius: 22px;
-}
+/* 2x1：宽条，两个大图标横排。底板高 68px（88-20）。 */
+.tile.group.layout-2x1 .group-surface { padding: 8px; }
 .tile.group.layout-2x1 .group-mini {
   grid-template-columns: repeat(2, 48px);
   grid-template-rows: 48px;
   gap: 12px;
 }
-.tile.group.layout-2x1 .group-mini-ic { border-radius: 11px; font-size: 16px; }
+.tile.group.layout-2x1 .group-mini-ic { border-radius: 12px; font-size: 16px; }
 
-/* 1x2：紧凑横排，保留参考图中“图游世界”的窄底板比例。 */
-.tile.group.layout-1x2 { width: 116px; }
-.tile.group.layout-1x2 .group-surface {
-  width: 116px;
-  height: 85px;
-  padding: 10px;
-  border-radius: 20px;
-}
+/* 1x2：紧凑横排。底板高 68px（88-20）。 */
+.tile.group.layout-1x2 .group-surface { padding: 8px; }
 .tile.group.layout-1x2 .group-mini {
   grid-template-columns: repeat(2, 40px);
   grid-template-rows: 40px;
   gap: 8px;
 }
-.tile.group.layout-1x2 .group-mini-ic { border-radius: 10px; font-size: 13px; }
+.tile.group.layout-1x2 .group-mini-ic { border-radius: 12px; font-size: 13px; }
 
 /* 2x2：四个大图标。 */
-.tile.group.layout-2x2 { width: 188px; }
-.tile.group.layout-2x2 .group-surface {
-  width: 170px;
-  height: 170px;
-  /* padding: 14px; */
-  border-radius: 24px;
-}
 .tile.group.layout-2x2 .group-mini {
   grid-template-columns: repeat(2, 56px);
   grid-template-rows: repeat(2, 56px);
@@ -1575,13 +1607,6 @@ html[data-theme='dark'] .search-box {
 .tile.group.layout-2x2 .group-mini-ic { border-radius: 12px; font-size: 18px; }
 
 /* 4x2：八个正方形图标；外框与 2x2 等高，保证底板底部和组名对齐。 */
-.tile.group.layout-4x2 { width: 360px; }
-.tile.group.layout-4x2 .group-surface {
-  width: 330px;
-  height: 170px;
-  /* padding: 15px; */
-  border-radius: 26px;
-}
 .tile.group.layout-4x2 .group-mini {
   grid-template-columns: repeat(4, 56px);
   grid-template-rows: repeat(2, 56px);
@@ -1612,7 +1637,7 @@ html[data-theme='dark'] .search-box {
 .blank-grid.drop-target {
   outline: 2px dashed var(--accent);
   outline-offset: 6px;
-  border-radius: 18px;
+  border-radius: 16px;
 }
 
 /* ---------- 组弹窗（点击最小格展开） ---------- */
@@ -1654,7 +1679,7 @@ html[data-theme='dark'] .search-box {
   flex-direction: column;
   padding: 26px;
   border: 1px solid var(--group-border);
-  border-radius: 28px;
+  border-radius: 24px;
   background: var(--group-surface);
   box-shadow: var(--group-shadow);
   backdrop-filter: var(--blur-s);
@@ -1674,7 +1699,7 @@ html[data-theme='dark'] .search-box {
   gap: 9px;
   min-width: 0;
   padding: 8px 4px;
-  border-radius: 14px;
+  border-radius: 16px;
   color: var(--overlay-fg);
   cursor: pointer;
   user-select: none;
@@ -1713,7 +1738,7 @@ html[data-theme='dark'] .search-box {
 .ctx.group-ctx {
   width: 220px;
   padding: 8px;
-  border-radius: 14px;
+  border-radius: 16px;
 }
 .ctx-layout-head {
   display: flex;
@@ -1783,7 +1808,7 @@ html[data-theme='dark'] .search-box {
   gap: 10px 12px;
   padding: 10px 16px;
   border: 1px solid var(--dock-border);
-  border-radius: 28px;
+  border-radius: 24px;
   background: var(--dock-bg);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
@@ -1883,9 +1908,9 @@ html[data-theme='dark'] .dock {
 .tile.dragging::after { opacity: 0; visibility: hidden; }
 .dock-icon {
   position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
+  width: 57px;
+  height: 57px;
+  border-radius: 16px;
   display: grid;
   place-items: center;
   color: #fff;
@@ -1920,7 +1945,7 @@ html[data-theme='dark'] .dock {
   min-width: 160px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 16px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-s);
   -webkit-backdrop-filter: var(--blur-s);
@@ -1943,7 +1968,7 @@ dialog {
   width: 340px;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 24px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-s);
   -webkit-backdrop-filter: var(--blur-s);
@@ -2004,7 +2029,7 @@ dialog::backdrop {
   align-items: center;
   gap: 18px;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--hover);
 }
 .wx-hero .w-ic { font-size: 46px; line-height: 1; flex: none; }
@@ -2154,7 +2179,7 @@ dialog::backdrop {
   flex: 1;
   padding: 7px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--hover);
   color: var(--fg);
   font: inherit;
@@ -2227,7 +2252,7 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 10px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
   user-select: none;
 }
@@ -2296,7 +2321,7 @@ dialog::backdrop {
   position: relative;
   width: 60px;
   height: 60px;
-  border-radius: 14px;
+  border-radius: 16px;
   display: grid;
   place-items: center;
   color: #fff;
@@ -2405,7 +2430,7 @@ dialog::backdrop {
   width: 320px;
   padding: 24px 22px 18px;
   border: 1px solid var(--card-border);
-  border-radius: 20px;
+  border-radius: 24px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-card);
   -webkit-backdrop-filter: var(--blur-card);
@@ -2466,7 +2491,7 @@ dialog::backdrop {
   max-width: 92vw;
   padding: 20px;
   border: 1px solid var(--card-border);
-  border-radius: 18px;
+  border-radius: 24px;
   background: var(--glass-strong);
   backdrop-filter: var(--blur-card);
   -webkit-backdrop-filter: var(--blur-card);

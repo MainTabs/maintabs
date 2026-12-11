@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <title>起始页</title>
-  <link rel="stylesheet" href="newtab.css?v=m51" />
+  <link rel="stylesheet" href="newtab.css?v=m60" />
 </head>
 <body>
   <div id="wall"></div>
@@ -151,6 +151,17 @@
         <label for="f-name">名称</label>
         <input id="f-name" required maxlength="16" placeholder="例如：哔哩哔哩" />
       </div>
+      <div class="field">
+        <label>图标展示</label>
+        <div id="icon-mode-seg" class="seg">
+          <button type="button" data-v="image">图标</button>
+          <button type="button" data-v="text">文字图标</button>
+        </div>
+      </div>
+      <div class="field" id="f-icon-text-field" hidden>
+        <label for="f-icon-text">图标文字（字多自动缩小）</label>
+        <input id="f-icon-text" maxlength="4" placeholder="如：哔哩、学习强国" />
+      </div>
       <div class="dlg-icon-row">
         <div id="icon-preview" class="dlg-icon"></div>
         <div class="dlg-icon-btns">
@@ -258,6 +269,6 @@
 
   <div id="toast"></div>
   <button type="button" id="update-btn" class="update-btn hidden"></button>
-  <script src="newtab-nb18.js?v=m61"></script>
+  <script src="newtab-nb18.js?v=m70"></script>
 </body>
 </html>
